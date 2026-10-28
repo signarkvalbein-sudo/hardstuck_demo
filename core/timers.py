@@ -19,7 +19,8 @@ class Countdown:
 
     @property
     def active(self) -> bool:
-        return self.left > 0.0
+        # A tiny margin so float rounding (0.15 - 18 * 1/120 = 1e-17) doesn't add an extra step.
+        return self.left > 1e-9
 
 
 @dataclass

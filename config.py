@@ -25,6 +25,7 @@ MAX_FRAME_TIME = 0.25        # after a lag spike, never simulate more than this 
 # --- World -------------------------------------------------------------------
 TILE = 32
 FALL_RESPAWN_MARGIN = 96     # fall this far below the room's bottom and you respawn
+SLOPE_STEP = 16              # px of a wall's top edge ignored while standing on a slope next to it
 
 # --- Player body ---------------------------------------------------------------
 PLAYER_W = 28
@@ -49,7 +50,7 @@ PUNCH_MIN_DIST = 96.0        # tap distance (this is what makes the uncharged bo
 PUNCH_MAX_DIST = 320.0       # full-charge distance
 PUNCH_DASH_SPEED = 1200.0    # gravity is off during the dash
 PUNCH_COOLDOWN = 1.5         # starts when the dash starts
-PUNCH_CHARGE_MOVE_MULT = 0.35  # walk speed multiplier while charging on the ground
+PUNCH_CHARGE_MOVE_MULT = 0.35  # move speed multiplier while charging (ground and air)
 PUNCH_UNCHARGED_TIME = 0.1   # released before this = an "uncharged" tap (for cue + debug)
 PUNCH_END_TIME = 0.1         # recovery after a punch that was NOT cancelled
 PUNCH_END_SPEED = 300.0      # a normal punch end drops you to this speed (the cancel keeps more)
@@ -58,6 +59,30 @@ PUNCH_WALL_RECOIL = 140.0    # bounce-back speed when the dash hits a wall
 # --- Punch jump cancel ---------------------------------------------------------
 CANCEL_VX_CAP = 900.0        # horizontal speed kept by the cancel
 CANCEL_VY = -500.0           # the small hop the cancel gives (negative = up)
+
+# --- Seismic Slam --------------------------------------------------------------
+SLAM_LEAP_SPEED = 900.0      # speed along the aimed angle during the rise
+SLAM_RISE_TIME = 0.15        # gravity is off during the rise
+SLAM_FALL_SPEED = 1800.0     # constant downward speed while driving into the floor
+SLAM_FALL_VX_MULT = 1.0      # how much of the rise's sideways speed the fall keeps
+SLAM_COOLDOWN = 3.0          # starts when the slam starts
+SLAM_LAND_TIME = 0.18        # landing lag (skipped by the bhop slam)
+SLAM_SHOCKWAVE_RADIUS = 96.0
+SLAM_SHOCKWAVE_TIME = 0.15   # time for the shockwave lines to reach the radius
+# Aim angles in degrees above horizontal: W = up, W+A/D = up-forward,
+# nothing or A/D = forward (a low leap), S (+A/D) = down-forward.
+SLAM_ANGLE_UP = 90.0
+SLAM_ANGLE_UP_FORWARD = 50.0
+SLAM_ANGLE_FORWARD = 25.0
+SLAM_ANGLE_DOWN_FORWARD = -45.0
+
+# --- Slam techs ----------------------------------------------------------------
+BHOP_JUMP_SPEED = 820.0      # bhop slam: jump held on landing keeps vx and jumps this hard
+SLIDE_START_SPEED = 750.0    # slope slam: minimum downhill speed when the slide starts
+SLIDE_GRAVITY = 1600.0       # downhill acceleration (multiplied by the slope's steepness)
+SLIDE_STEER = 900.0          # px/s^2 from holding left/right while sliding
+SLIDE_FRICTION = 1200.0      # px/s^2 lost on flat ground; below run speed the slide ends
+SLIDE_MAX_SPEED = 1100.0
 
 # --- Camera --------------------------------------------------------------------
 CAM_FOLLOW_X = 9.0           # how fast the camera catches up (higher = tighter)
@@ -68,6 +93,7 @@ CAM_AIM_ABOVE = 30.0         # camera aims this far above the player's centre
 SHAKE_MAX_OFFSET = 14.0      # px offset at full shake (trauma = 1)
 SHAKE_DECAY = 2.5            # trauma lost per second
 SHAKE_WALL_PUNCH = 0.45      # trauma added when the punch hits a wall
+SHAKE_SLAM = 0.32            # trauma added by a slam landing
 
 # --- Effects -------------------------------------------------------------------
 FLASH_TIME = 0.10            # white flash on the player (jump cancel)
@@ -81,7 +107,8 @@ DASH_STRETCH_Y = 0.82
 CHARGE_CROUCH = 6            # px the body sinks while charging
 CHARGE_RING_RADIUS = 42
 LAND_DUST_SPEED = 700.0      # landing faster than this kicks up dust
-MAX_PARTICLES = 400
+SLIDE_SPARK_EVERY = 3        # sparks along the slope every N steps while sliding
+MAX_PARTICLES = 500
 
 # --- Colours (Area 1 palette from the brief, dark -> light) --------------------
 AREA1 = [_hex(c) for c in ("#090a13", "#0e142b", "#192246", "#2d386b", "#4f5ea1", "#8191d8")]
@@ -99,6 +126,13 @@ COLOR_WHITE = (255, 255, 255)
 COLOR_TRAIL_PUNCH = (230, 236, 255)
 COLOR_TRAIL_TECH = (120, 220, 255)   # cancel + kept momentum: a different trail colour
 COLOR_CHARGE_RING = (150, 70, 50)
+COLOR_ROCK = AREA1[3]                # rock chunks thrown up by a slam
+# One flash colour per tech, so you can see which one fired.
+COLOR_TECH_JUMP_CANCEL = (255, 255, 255)
+COLOR_TECH_SLAM_CANCEL = (140, 255, 190)
+COLOR_TECH_BHOP = (255, 226, 120)
+COLOR_TECH_SLIDE = (230, 160, 255)
+COLOR_SHOCKWAVE = (235, 240, 255)
 COLOR_DEBUG_TEXT = (230, 240, 255)
 COLOR_DEBUG_BOX = (90, 255, 140)
 COLOR_DEBUG_PROBE = (255, 90, 90)
@@ -110,8 +144,11 @@ COLOR_DEBUG_PREVIEW = (255, 230, 120)
 KEYS = {
     "left": (pygame.K_a,),
     "right": (pygame.K_d,),
+    "up": (pygame.K_w,),
+    "down": (pygame.K_s,),
     "jump": (pygame.K_SPACE,),
     "punch": (pygame.K_j,),
+    "slam": (pygame.K_k,),
     "debug": (pygame.K_F1,),
     "reset": (pygame.K_r,),
     "quit": (pygame.K_ESCAPE,),
