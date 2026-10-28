@@ -18,7 +18,9 @@ from core.camera import Camera
 from core.input import Input
 from core.timers import HitStop
 from debug import DebugOverlay
-from entities.player import Player, PlayerEvent, State
+from entities.player import Player, PlayerEvent
+from entities.states import State
+from render.art import draw_player
 from render.particles import ParticlePool
 from world.room import TEST_LABELS, TEST_ROOM, Room
 
@@ -26,7 +28,7 @@ STEP = 1.0 / C.UPDATE_HZ
 
 
 class PlayScene:
-    """The Stage 1 test room: one room, the player, camera and effects."""
+    """The test room: one room, the player, camera and effects."""
 
     def __init__(self, inp: Input) -> None:
         self.input = inp
@@ -60,7 +62,7 @@ class PlayScene:
             self.particles.streak(back, p.body.y + random.uniform(8, p.body.h - 8),
                                   p.facing, random.uniform(24, 60))
         if p.on_ground:
-            self.checkpoint = self.room.checkpoint_for(p.center[0])
+            self.checkpoint = self.room.checkpoint_for(p.center[0], p.body.y)
         if p.body.y > self.room.pixel_h + C.FALL_RESPAWN_MARGIN:
             self.respawn()
 
@@ -90,12 +92,29 @@ class PlayScene:
             fx.dust(e.x, e.y + self.player.body.h / 2, 10, -e.direction)
             if e.strength:  # uncharged boost: a puff in the tech colour too
                 fx.dust(e.x, e.y, 5, -e.direction, color=C.COLOR_TRAIL_TECH)
+        elif e.kind == "slam_start":
+            fx.dust(e.x, e.y, 6, -e.direction)
+        elif e.kind == "slam_cancel":
+            fx.ring(e.x, e.y, 10, 34, 0.2, color=C.COLOR_TECH_SLAM_CANCEL)
+            fx.dust(e.x, e.y, 8, 0, color=C.COLOR_TECH_SLAM_CANCEL)
+        elif e.kind == "slam_land":
+            fx.shockwave(e.x, e.y)
+            fx.dust(e.x, e.y, 10)
+            fx.rocks(e.x, e.y, 8)
+            self.camera.add_shake(C.SHAKE_SLAM)
+        elif e.kind == "bhop":
+            fx.ring(e.x, e.y - 6, 8, 40, 0.25, color=C.COLOR_TECH_BHOP)
+            fx.dust(e.x, e.y, 10, e.direction, color=C.COLOR_TECH_BHOP)
+        elif e.kind == "slide_start":
+            fx.sparks(e.x, e.y, 12, e.direction, color=C.COLOR_TECH_SLIDE)
+        elif e.kind == "slide":
+            fx.sparks(e.x - e.direction * 10, e.y, 2, e.direction, color=C.COLOR_TECH_BHOP)
 
     def draw(self, view: pygame.Surface) -> None:
         view.fill(C.COLOR_BG)
         ox, oy = self.camera.offset
         self.room.draw(view, ox, oy)
-        self.player.draw(view, ox, oy)
+        draw_player(view, self.player, ox, oy)
         self.particles.draw(view, ox, oy)
 
 

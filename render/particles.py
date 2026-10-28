@@ -66,6 +66,22 @@ class ParticlePool:
                       life=random.uniform(0.10, 0.22), size=2, length=random.uniform(10, 22),
                       drag=6.0, color=color)
 
+    def shockwave(self, x: float, y: float) -> None:
+        """Bright lines racing both ways along the floor out to the slam radius."""
+        speed = C.SLAM_SHOCKWAVE_RADIUS / C.SLAM_SHOCKWAVE_TIME
+        for direction in (-1, 1):
+            for dy, length in ((-2, 26), (-6, 14)):
+                self.emit("spark", x, y + dy, vx=direction * speed, life=C.SLAM_SHOCKWAVE_TIME,
+                          size=3 if dy == -2 else 2, length=length, color=C.COLOR_SHOCKWAVE)
+
+    def rocks(self, x: float, y: float, count: int) -> None:
+        """Chunks of floor thrown up by a slam; they fall back with gravity."""
+        for _ in range(count):
+            self.emit("dot", x + random.uniform(-20, 20), y - 2,
+                      vx=random.uniform(-220, 220), vy=random.uniform(-620, -280),
+                      life=random.uniform(0.35, 0.6), size=random.uniform(2.5, 4.5),
+                      gravity=1800, drag=0.5, color=C.COLOR_ROCK)
+
     def ring(self, x: float, y: float, start: float, grow: float, life: float, color=C.COLOR_WHITE) -> None:
         self.emit("ring", x, y, life=life, size=start, length=grow, color=color)
 

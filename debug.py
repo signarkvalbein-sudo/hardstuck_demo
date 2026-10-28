@@ -6,7 +6,8 @@ from typing import TYPE_CHECKING
 import pygame
 
 import config as C
-from entities.player import CANCELS, State
+from core.physics import slope_info
+from entities.states import CANCELS, State
 
 if TYPE_CHECKING:
     from main import PlayScene
@@ -60,6 +61,8 @@ class DebugOverlay:
         p, b, inp = scene.player, scene.player.body, scene.input
         tech_age = p.time - p.last_tech_time
         history = "  ".join(f"{name}" for _, name in list(p.history)[-5:])
+        slope = slope_info(b, scene.room)
+        slope_text = f"downhill {slope[0]:+d}, steep {slope[1]:.2f}" if slope else "-"
         return [
             f"FPS {fps:5.1f}   UPS {ups}",
             f"STATE  {p.state.name}",
@@ -70,6 +73,9 @@ class DebugOverlay:
             f"   dash left {p.punch_left:4.0f}px",
             f"punch cd {p.punch_cd.left:4.2f}   end {p.end_timer.left:4.2f}"
             f"   jump buf {inp.jump_buffer.left:4.2f}   coyote {inp.coyote.left:4.2f}",
+            f"slam cd {p.slam_cd.left:4.2f}   rise {p.slam_timer.left:4.2f}"
+            f"   land lag {p.slam_land_timer.left:4.2f}   aim {p.slam_aim}",
+            f"slope: {slope_text}",
             f"air |vx| peak {p.air_peak_vx:4.0f}   last airtime {p.last_air_peak_vx:4.0f}",
             f"last tech: {p.last_tech}" + (f"  ({tech_age:.1f}s ago)" if p.last_tech != "-" else ""),
             f"history: {history}",
