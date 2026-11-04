@@ -11,8 +11,9 @@ from typing import TYPE_CHECKING
 
 import config as C
 from core.input import Input
-from core.physics import TileGrid, move_and_collide, slope_info
-from entities.states import State
+from combat.hitbox import new_attack_id
+from core.physics import TileGrid, move_and_collide, slope_info, slope_surface
+from entities.states import CAN_SHOOT, State
 
 if TYPE_CHECKING:
     from entities.player import Player
@@ -20,6 +21,15 @@ if TYPE_CHECKING:
 
 def _lerp(a: float, b: float, t: float) -> float:
     return a + (b - a) * t
+
+
+def _slam_fall_time(height: float) -> float:
+    """Time to drop `height` px from rest with SLAM_FALL_GRAVITY, capped at SLAM_FALL_SPEED."""
+    g, cap = C.SLAM_FALL_GRAVITY, C.SLAM_FALL_SPEED
+    accel_distance = cap * cap / (2.0 * g)
+    if height <= accel_distance:
+        return math.sqrt(2.0 * height / g)
+    return cap / g + (height - accel_distance) / cap
 
 
 class PunchMixin:
@@ -38,6 +48,8 @@ class PunchMixin:
     def _begin_charge(self: Player) -> None:
         self.charge = 0.0
         self.full_charge_announced = False
+        # Charging out of a slide keeps the slide going until it runs out.
+        self.charge_sliding = self.state is State.SLIDE
         self._set_state(State.PUNCH_CHARGE)
 
     def _update_charge(self: Player, dt: float, inp: Input) -> None:
@@ -52,10 +64,12 @@ class PunchMixin:
             self._emit("full_charge", *self.gauntlet_point())
         direction = inp.axis_x()
         slow = C.RUN_SPEED * C.PUNCH_CHARGE_MOVE_MULT
-        if self.on_ground:
+        if self.on_ground and self.charge_sliding:
+            self.charge_sliding = self._slide_physics(dt, inp)
+        elif self.on_ground:
             self.body.vx = direction * slow
         else:
-            self._apply_jump_cut(inp)
+            self.charge_sliding = False     # left the ground: air momentum takes over
             self._air_control(direction, dt, control_speed=slow)
         if direction:
             self.facing = direction     # you can still turn to choose the punch direction
@@ -71,6 +85,7 @@ class PunchMixin:
         self.body.vx = self.facing * C.PUNCH_DASH_SPEED
         self.body.vy = 0.0
         self.punch_cd.start(C.PUNCH_COOLDOWN)
+        self.punch_attack = new_attack_id()
         self._set_state(State.PUNCH_FLIGHT)
         self._emit("punch", *self.feet, direction=self.facing, strength=self.punch_frac)
         # Checked right away so a jump pressed up to JUMP_BUFFER_TIME before the
@@ -102,7 +117,6 @@ class PunchMixin:
         speed = min(abs(self.body.vx), C.CANCEL_VX_CAP)
         self.body.vx = self.facing * speed
         self.body.vy = C.CANCEL_VY
-        self.jump_cut_ready = False     # the cancel hop has a fixed height
         self._flash(C.COLOR_TECH_JUMP_CANCEL)
         self._record_tech("UNCHARGED PUNCH BOOST" if self.punch_tapped else "PUNCH JUMP CANCEL")
         self._set_state(State.AIR)
@@ -114,6 +128,14 @@ class PunchMixin:
         """The dash ran its full distance without a cancel: momentum is NOT kept."""
         self.body.vx = self.facing * C.PUNCH_END_SPEED
         self.body.vy = 0.0
+        self.end_timer.start(C.PUNCH_END_TIME)
+        self._set_state(State.PUNCH_END)
+
+    def punch_connected(self: Player) -> None:
+        """Called by combat when the dash hits an enemy: the punch stops there."""
+        self.body.vx = -self.facing * C.PUNCH_HIT_RECOIL
+        self.body.vy = 0.0
+        self.punch_left = 0.0
         self.end_timer.start(C.PUNCH_END_TIME)
         self._set_state(State.PUNCH_END)
 
@@ -136,42 +158,43 @@ class PunchMixin:
 class SlamMixin:
     """Seismic Slam: leap along the aimed direction, then drive down into the floor."""
 
-    def _slam_aim(self: Player, inp: Input) -> tuple[float, int, str]:
-        """(angle in degrees, horizontal direction, name) from the held keys."""
-        horizontal = inp.axis_x()
-        direction = horizontal or self.facing
-        if inp.held("up"):
-            if horizontal:
-                return C.SLAM_ANGLE_UP_FORWARD, direction, "UP-FORWARD"
-            return C.SLAM_ANGLE_UP, direction, "UP"
-        if inp.held("down"):
-            return C.SLAM_ANGLE_DOWN_FORWARD, direction, "DOWN-FORWARD"
-        return C.SLAM_ANGLE_FORWARD, direction, "FORWARD"
+    def slam_launch(self: Player) -> tuple[float, float, int]:
+        """Launch velocity (vx, vy) and side for a slam towards the pointer.
+
+        The arc's shape is a blend of the low and high paths in config (apex height
+        and landing distance). Working backwards from those: the apex height gives
+        the upward speed, and the distance gives the sideways speed.
+        """
+        elevation, side = self.slam_direction()
+        t = elevation / 90.0
+        apex = _lerp(C.SLAM_LOW_APEX, C.SLAM_HIGH_APEX, t)
+        distance = _lerp(C.SLAM_LOW_DISTANCE, C.SLAM_HIGH_DISTANCE, t)
+        vy = math.sqrt(2.0 * C.SLAM_RISE_GRAVITY * apex)
+        rise_time = vy / C.SLAM_RISE_GRAVITY
+        vx = distance / (rise_time + C.SLAM_FALL_VX_MULT * _slam_fall_time(apex))
+        return side * vx, -vy, side
 
     def _try_start_slam(self: Player, inp: Input) -> bool:
         if not inp.pressed("slam") or self.slam_cd.active:
             return False
-        angle, direction, name = self._slam_aim(inp)
-        rad = math.radians(angle)
-        self.facing = direction
-        self.slam_aim = name
-        self.body.vx = math.cos(rad) * C.SLAM_LEAP_SPEED * direction
-        self.body.vy = -math.sin(rad) * C.SLAM_LEAP_SPEED
-        self.jump_cut_ready = False
-        self.slam_timer.start(C.SLAM_RISE_TIME)
+        vx, vy, side = self.slam_launch()
+        self.slam_aim = f"{self.slam_direction()[0]:.0f} deg"
+        self.facing = side
+        self.body.vx, self.body.vy = vx, vy
         self.slam_cd.start(C.SLAM_COOLDOWN)
         self._set_state(State.SLAM_RISE)
         if self.on_ground:
-            self._emit("slam_start", *self.feet, direction=direction)
+            self._emit("slam_start", *self.feet, direction=side)
         return True
 
     def _update_slam_rise(self: Player, dt: float, inp: Input) -> None:
+        """Rising part of the arc, under SLAM_RISE_GRAVITY. At the apex it turns into the drive down."""
         if self._try_slam_cancel(inp):
             return
-        # Gravity is off: the leap keeps its aimed velocity for SLAM_RISE_TIME.
-        if not self.slam_timer.active:
+        self.body.vy += C.SLAM_RISE_GRAVITY * dt
+        if self.body.vy >= 0:
             self.body.vx *= C.SLAM_FALL_VX_MULT
-            self.body.vy = C.SLAM_FALL_SPEED
+            self.body.vy = 0.0
             self._set_state(State.SLAM_FALL)
 
     def _try_slam_cancel(self: Player, inp: Input) -> bool:
@@ -188,17 +211,50 @@ class SlamMixin:
         return True
 
     def _update_slam_fall(self: Player, dt: float, inp: Input) -> None:
-        self.body.vy = C.SLAM_FALL_SPEED  # constant drive downwards, no cancels
+        """Drive down hard after the apex; no cancels."""
+        self.body.vy = min(self.body.vy + C.SLAM_FALL_GRAVITY * dt, C.SLAM_FALL_SPEED)
+
+    def predict_slam_path(self: Player, room: TileGrid, max_steps: int = 240) -> list[tuple[float, float]]:
+        """Where the feet would go if you slammed now, step by step (for the aim preview).
+
+        Uses the same rules as the real slam and stops at the first solid tile or slope.
+        """
+        vx, vy, _ = self.slam_launch()
+        x, y = self.feet
+        rising = True
+        dt = 1.0 / C.UPDATE_HZ
+        points = [(x, y)]
+        for _ in range(max_steps):
+            if rising:
+                vy += C.SLAM_RISE_GRAVITY * dt
+                if vy >= 0:
+                    vx *= C.SLAM_FALL_VX_MULT
+                    vy, rising = 0.0, False
+            else:
+                vy = min(vy + C.SLAM_FALL_GRAVITY * dt, C.SLAM_FALL_SPEED)
+            x, y = x + vx * dt, y + vy * dt
+            points.append((x, y))
+            col, row = math.floor(x / C.TILE), math.floor((y - 1) / C.TILE)
+            if room.is_solid(col, row):
+                break
+            surface = slope_surface(room, x, y)
+            if surface is not None and y >= surface[0]:
+                break
+        return points
 
     def _land_slam(self: Player, inp: Input, room: TileGrid) -> None:
         """Called the step a slam touches the floor: bhop, slope slide or normal landing."""
         x, y = self.feet
         self._emit("slam_land", x, y, direction=self.facing)
+        # The shockwave hitbox stays active briefly, whichever way the landing goes.
+        self.shockwave_attack = new_attack_id()
+        self.shockwave_at = (x, y)
+        self.shockwave_timer.start(C.SLAM_HITBOX_TIME)
         if inp.held("jump") or inp.jump_buffered:
-            # Bhop slam: keep vx, jump straight out, skip the landing lag.
+            # Bhop slam: a normal-height jump that keeps the slam's sideways speed,
+            # and no landing lag.
             inp.consume_jump()
-            self.body.vy = -C.BHOP_JUMP_SPEED
-            self.jump_cut_ready = True
+            self.body.vy = -C.JUMP_SPEED  # gravity is applied by AIR next step, like a normal jump
             self._flash(C.COLOR_TECH_BHOP)
             self._record_tech("BHOP SLAM")
             self._emit("bhop", x, y, direction=self.facing)
@@ -230,6 +286,17 @@ class SlamMixin:
         """SLIDE: follow the surface fast. Jump keeps the speed; steer with A/D."""
         if self._try_jump(inp) or self._try_start_slam(inp) or self._try_start_punch(inp):
             return
+        still_sliding = self._slide_physics(dt, inp)
+        self._apply_gravity(dt)
+        if not still_sliding:
+            self._set_state(State.IDLE)
+
+    def _slide_physics(self: Player, dt: float, inp: Input) -> bool:
+        """One step of sliding (also used while charging a punch out of a slide).
+
+        Speeds up downhill, slows on flat ground, A/D steers. Returns False once the
+        slide has run out (on flat ground at or below run speed).
+        """
         speed = self.body.vx
         info = slope_info(self.body, self.room)
         if info is not None:
@@ -242,9 +309,32 @@ class SlamMixin:
         self.body.vx = speed
         if speed:
             self.facing = 1 if speed > 0 else -1
-        self._apply_gravity(dt)
         self._add_afterimage(C.COLOR_TECH_SLIDE, C.MOMENTUM_TRAIL_LIFE, stretched=False)
         if info is not None and self._step % C.SLIDE_SPARK_EVERY == 0:
             self._emit("slide", *self.feet, direction=self.facing)
-        if info is None and abs(speed) <= C.RUN_SPEED:
-            self._set_state(State.IDLE)
+        return info is not None or abs(speed) > C.RUN_SPEED
+
+class CannonMixin:
+    """Hand Cannon: a short shotgun burst from the normal arm. Weak on purpose."""
+
+    def _try_fire_cannon(self: Player, inp: Input) -> None:
+        """Fire if possible. Never changes the state, so it works while running or jumping."""
+        if self.state not in CAN_SHOOT or not inp.pressed("cannon"):
+            return
+        if self.cannon_shots <= 0 or self.cannon_interval.active:
+            return
+        self.cannon_shots -= 1
+        self.cannon_interval.start(C.CANNON_FIRE_INTERVAL)
+        if not self.cannon_reload.active:
+            self.cannon_reload.start(C.CANNON_RELOAD)
+        x, y = self.aim_origin
+        self._emit("cannon", x, y, direction=self.facing, angle=self.aim_angle())
+
+    def _update_cannon(self: Player, dt: float) -> None:
+        """Refill one shot every CANNON_RELOAD seconds until full."""
+        self.cannon_reload.tick(dt)
+        self.cannon_interval.tick(dt)
+        if self.cannon_shots < C.CANNON_SHOTS and not self.cannon_reload.active:
+            self.cannon_shots += 1
+            if self.cannon_shots < C.CANNON_SHOTS:
+                self.cannon_reload.start(C.CANNON_RELOAD)

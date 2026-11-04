@@ -11,27 +11,31 @@ The ability code (Rocket Punch, Seismic Slam) lives in entities/abilities.py.
 """
 from __future__ import annotations
 
+import math
 from collections import deque
 from dataclasses import dataclass
 
 import pygame
 
 import config as C
+from combat.damage import Health
+from combat.hitbox import hurtbox
 from core.input import Input
 from core.physics import Body, TileGrid, move_and_collide, touching_ground
 from core.timers import Countdown
-from entities.abilities import PunchMixin, SlamMixin
+from entities.abilities import CannonMixin, PunchMixin, SlamMixin
 from entities.states import GROUNDED, State
 
 
 @dataclass
 class PlayerEvent:
     """Something the scene should react to with effects (dust, sparks, shake)."""
-    kind: str           # jump, land, full_charge, punch, wall_hit, jump_cancel, slam_*, bhop, slide*
+    kind: str           # jump, land, full_charge, punch, wall_hit, jump_cancel, slam_*, bhop, slide*, cannon, hurt
     x: float
     y: float
     direction: int = 0
     strength: float = 0.0
+    angle: float = 0.0  # radians, screen coordinates (y points down); used by "cannon"
 
 
 @dataclass
@@ -42,7 +46,7 @@ class Afterimage:
     max_life: float
 
 
-class Player(PunchMixin, SlamMixin):
+class Player(PunchMixin, SlamMixin, CannonMixin):
     def __init__(self, x: float, y: float) -> None:
         self.body = Body(x, y, C.PLAYER_W, C.PLAYER_H)
         self.state = State.AIR
@@ -52,6 +56,7 @@ class Player(PunchMixin, SlamMixin):
         self.time = 0.0
         self._step = 0
         self._fall_speed = 0.0          # vy just before the last move (landing dust, slam landing)
+        self._dt = 1.0 / C.UPDATE_HZ
 
         # Rocket Punch
         self.charge = 0.0               # seconds held in PUNCH_CHARGE
@@ -61,15 +66,28 @@ class Player(PunchMixin, SlamMixin):
         self.punch_cd = Countdown()
         self.end_timer = Countdown()
         self.full_charge_announced = False
+        self.charge_sliding = False     # charging out of a slide: the slide keeps going
         self.trail_life = C.TRAIL_LIFE_TAP
 
         # Seismic Slam
         self.slam_cd = Countdown()
-        self.slam_timer = Countdown()   # time left in SLAM_RISE
         self.slam_land_timer = Countdown()
         self.slam_aim = "-"
+        # World position the mouse points at (set by the world every step).
+        # None = no mouse (automated checks): aim straight ahead.
+        self.aim: tuple[float, float] | None = None
 
-        self.jump_cut_ready = False     # releasing jump will still shorten this jump
+        # Combat
+        self.health = Health()
+        self.hurt_timer = Countdown()
+        self.punch_attack = 0           # attack id of the current/last punch
+        self.shockwave_attack = 0       # attack id of the current/last slam shockwave
+        self.shockwave_at = (0.0, 0.0)
+        self.shockwave_timer = Countdown()
+        self.cannon_shots = C.CANNON_SHOTS
+        self.cannon_reload = Countdown()
+        self.cannon_interval = Countdown()
+
         self.flash = Countdown()        # coloured flash when a tech fires
         self.flash_color = C.COLOR_WHITE
         self.charge_flash = Countdown() # white flash at full charge
@@ -94,9 +112,11 @@ class Player(PunchMixin, SlamMixin):
             State.SLAM_FALL: self._update_slam_fall,
             State.SLAM_LAND: self._update_slam_land,
             State.SLIDE: self._update_slide,
+            State.HURT: self._update_hurt,
         }
-        self._timers = (self.punch_cd, self.end_timer, self.slam_cd, self.slam_timer,
-                        self.slam_land_timer, self.flash, self.charge_flash)
+        self._timers = (self.punch_cd, self.end_timer, self.slam_cd,
+                        self.slam_land_timer, self.flash, self.charge_flash,
+                        self.hurt_timer, self.shockwave_timer)
 
     # --- helpers ---------------------------------------------------------------
     @property
@@ -111,13 +131,42 @@ class Player(PunchMixin, SlamMixin):
     def rect(self) -> pygame.Rect:
         return pygame.Rect(round(self.body.x), round(self.body.y), self.body.w, self.body.h)
 
+    @property
+    def hurtbox(self) -> pygame.Rect:
+        return hurtbox(self.body, shrink=2)
+
     def _set_state(self, new: State) -> None:
         if new is not self.state:
             self.state = new
             self.history.append((self.time, new.name))
 
-    def _emit(self, kind: str, x: float, y: float, direction: int = 0, strength: float = 0.0) -> None:
-        self.events.append(PlayerEvent(kind, x, y, direction, strength))
+    def _emit(self, kind: str, x: float, y: float, direction: int = 0, strength: float = 0.0,
+              angle: float = 0.0) -> None:
+        self.events.append(PlayerEvent(kind, x, y, direction, strength, angle))
+
+    # --- aiming (mouse pointer) -----------------------------------------------------
+    @property
+    def aim_origin(self) -> tuple[float, float]:
+        """Where shots and the aim line start: chest height, the middle of the body."""
+        return self.body.cx, self.body.y + 22
+
+    def aim_angle(self) -> float:
+        """Exact angle to the pointer in radians (screen coordinates: +y is down)."""
+        if self.aim is None:
+            return 0.0 if self.facing > 0 else math.pi
+        ox, oy = self.aim_origin
+        return math.atan2(self.aim[1] - oy, self.aim[0] - ox)
+
+    def slam_direction(self) -> tuple[float, int]:
+        """(aim height in degrees 0..90, left/right) for a slam.
+
+        0 = aiming at or below horizontal (long low arc), 90 = straight up (high arc).
+        Straight up still travels forward: towards the side you face.
+        """
+        dx, dy = math.cos(self.aim_angle()), math.sin(self.aim_angle())
+        side = (1 if dx > 0 else -1) if abs(dx) > 0.02 else self.facing
+        elevation = math.degrees(math.atan2(-dy, abs(dx)))
+        return max(0.0, min(90.0, elevation)), side
 
     def _record_tech(self, name: str) -> None:
         self.last_tech = name
@@ -133,15 +182,34 @@ class Player(PunchMixin, SlamMixin):
         self.afterimages.clear()
         self.punch_cd.clear()
         self.slam_cd.clear()
+        self.shockwave_timer.clear()
+        self.health.refill()
+        self.cannon_shots = C.CANNON_SHOTS
         self._set_state(State.AIR)
+
+    def take_hit(self, source_x: float) -> None:
+        """An enemy or projectile touched us: lose overhealth or a mask, get knocked back."""
+        if self.health.invuln.active:
+            return
+        absorbed = self.health.take_hit()
+        direction = 1 if self.body.cx >= source_x else -1
+        self.body.vx = direction * C.HURT_KNOCKBACK_X
+        self.body.vy = C.HURT_KNOCKBACK_Y
+        self.hurt_timer.start(C.HURT_TIME)
+        self._set_state(State.HURT)
+        self._emit("hurt", *self.center, direction=direction, strength=1.0 if absorbed else 0.0)
 
     # --- main update ------------------------------------------------------------
     def update(self, dt: float, inp: Input, room: TileGrid) -> None:
         self.room = room
+        self._dt = dt
         self.time += dt
         self._step += 1
         for timer in self._timers:
             timer.tick(dt)
+        self.health.update(dt)
+        self._update_cannon(dt)
+        self._try_fire_cannon(inp)
         self._handlers[self.state](dt, inp)
         self._move(dt, room)
         self._after_move(inp, room)
@@ -165,9 +233,16 @@ class Player(PunchMixin, SlamMixin):
     def _update_air(self, dt: float, inp: Input) -> None:
         if self._try_jump(inp) or self._try_start_punch(inp) or self._try_start_slam(inp):
             return
-        self._apply_jump_cut(inp)
         self._air_control(inp.axis_x(), dt)
         self._apply_gravity(dt)
+
+    def _update_hurt(self, dt: float, inp: Input) -> None:
+        """A short moment without control after a hit, then back to normal."""
+        self._apply_gravity(dt)
+        if self.on_ground:
+            self.body.vx -= math.copysign(min(abs(self.body.vx), C.HURT_FRICTION * dt), self.body.vx)
+        if not self.hurt_timer.active:
+            self._set_state(State.IDLE if self.on_ground else State.AIR)
 
     # --- shared movement rules ----------------------------------------------------
     def _try_jump(self, inp: Input, stay_in: State | None = None) -> bool:
@@ -183,19 +258,16 @@ class Player(PunchMixin, SlamMixin):
             inp.consume_jump()
         else:
             inp.coyote.clear()
-        self.body.vy = -C.JUMP_SPEED
-        self.jump_cut_ready = True
+        self._jump_velocity()
         self._set_state(stay_in or State.AIR)
         self._emit("jump", *self.feet)
         return True
 
-    def _apply_jump_cut(self, inp: Input) -> None:
-        """Variable jump height: letting go of jump while rising cuts the jump once."""
-        if self.jump_cut_ready and self.body.vy < 0 and not inp.held("jump"):
-            self.body.vy *= C.JUMP_CUT_MULT
-            self.jump_cut_ready = False
-        if self.body.vy >= 0:
-            self.jump_cut_ready = False
+    def _jump_velocity(self) -> None:
+        """Start a jump: same height whether you tap or hold. Gravity applies on this
+        step too, so every jump (normal, coyote, while charging, bhop) is identical."""
+        self.body.vy = -C.JUMP_SPEED
+        self._apply_gravity(self._dt)
 
     def _apply_gravity(self, dt: float) -> None:
         self.body.vy = min(self.body.vy + C.GRAVITY * dt, C.MAX_FALL_SPEED)
@@ -250,7 +322,6 @@ class Player(PunchMixin, SlamMixin):
             self.last_air_peak_vx, self.air_peak_vx = self.air_peak_vx, 0.0
             self._land_slam(inp, room)
         elif state in (State.IDLE, State.RUN, State.SLIDE) and not self.on_ground:
-            self.jump_cut_ready = False
             self._set_state(State.AIR)
         if not self.on_ground:
             self.air_peak_vx = max(self.air_peak_vx, abs(self.body.vx))
