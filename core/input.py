@@ -19,12 +19,18 @@ from core.timers import Countdown
 
 
 class Input:
-    def __init__(self, bindings: dict[str, tuple[int, ...]] = C.KEYS) -> None:
+    def __init__(self, bindings: dict[str, tuple[int, ...]] = C.KEYS,
+                 mouse: dict[str, tuple[int, ...]] = C.MOUSE_BUTTONS) -> None:
         self._bindings = bindings
+        self._mouse = mouse
         self._key_actions: dict[int, list[str]] = {}
         for action, keys in bindings.items():
             for key in keys:
                 self._key_actions.setdefault(key, []).append(action)
+        self._button_actions: dict[int, list[str]] = {}
+        for action, buttons in mouse.items():
+            for button in buttons:
+                self._button_actions.setdefault(button, []).append(action)
 
         self._pending_pressed: set[str] = set()   # collected from events, waiting for a step
         self._pending_released: set[str] = set()
@@ -34,6 +40,8 @@ class Input:
 
         self.frame_pressed: set[str] = set()      # for frame-level things like F1, not gameplay
         self.quit_requested = False
+        # Mouse pointer in view coordinates (0..VIEW_W, 0..VIEW_H), used for aiming.
+        self.mouse_view = (C.VIEW_W * 0.75, C.VIEW_H * 0.5)
 
         # Jump buffer: a jump pressed slightly too early still counts for this long.
         self.jump_buffer = Countdown()
@@ -41,8 +49,14 @@ class Input:
         self.coyote = Countdown()
 
     # --- once per rendered frame ---------------------------------------------
-    def poll(self) -> None:
+    def poll(self, view_area: pygame.Rect | None = None) -> None:
+        """Read events. view_area: where the scaled view sits in the window (for the mouse)."""
         self.frame_pressed.clear()
+        if view_area is not None and view_area.w and view_area.h and pygame.mouse.get_focused():
+            mx, my = pygame.mouse.get_pos()
+            x = (mx - view_area.x) * C.VIEW_W / view_area.w
+            y = (my - view_area.y) * C.VIEW_H / view_area.h
+            self.mouse_view = (min(max(x, 0.0), C.VIEW_W), min(max(y, 0.0), C.VIEW_H))
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 self.quit_requested = True
@@ -53,8 +67,16 @@ class Input:
             elif event.type == pygame.KEYUP:
                 for action in self._key_actions.get(event.key, ()):
                     self._pending_released.add(action)
+            elif event.type == pygame.MOUSEBUTTONDOWN:
+                for action in self._button_actions.get(event.button, ()):
+                    self._pending_pressed.add(action)
+            elif event.type == pygame.MOUSEBUTTONUP:
+                for action in self._button_actions.get(event.button, ()):
+                    self._pending_released.add(action)
         keys = pygame.key.get_pressed()
+        buttons = pygame.mouse.get_pressed(5)
         self._held = {a for a, ks in self._bindings.items() if any(keys[k] for k in ks)}
+        self._held |= {a for a, bs in self._mouse.items() if any(buttons[b - 1] for b in bs if b <= 5)}
 
     # --- once per simulation step -----------------------------------------------
     def begin_step(self, dt: float) -> None:
@@ -66,10 +88,13 @@ class Input:
         if "jump" in self._pressed:
             self.jump_buffer.start(C.JUMP_BUFFER_TIME)
 
-    def inject(self, pressed: Iterable[str] = (), held: Iterable[str] = ()) -> None:
-        """Fake input without a keyboard (used by automated checks)."""
+    def inject(self, pressed: Iterable[str] = (), held: Iterable[str] = (),
+               mouse_view: tuple[float, float] | None = None) -> None:
+        """Fake input without a keyboard or mouse (used by automated checks)."""
         self._pending_pressed |= set(pressed)
         self._held = set(held)
+        if mouse_view is not None:
+            self.mouse_view = mouse_view
 
     # --- queries ----------------------------------------------------------------
     def pressed(self, action: str) -> bool:

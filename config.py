@@ -34,8 +34,11 @@ PLAYER_H = 60
 # --- Movement ------------------------------------------------------------------
 RUN_SPEED = 300.0            # instant start and stop, no acceleration
 GRAVITY = 2400.0
-JUMP_SPEED = 820.0           # about 4 tiles high
-JUMP_CUT_MULT = 0.5          # releasing jump while rising multiplies upward speed by this
+JUMP_HEIGHT = 120.0          # px; tap or hold, every jump (and the bhop slam) is this high
+# Take-off speed worked out from the height (~770 px/s). The half-step term makes the
+# 120 Hz simulation reach exactly JUMP_HEIGHT instead of a few px less.
+_HALF_STEP = GRAVITY / UPDATE_HZ / 2.0
+JUMP_SPEED = _HALF_STEP + (_HALF_STEP ** 2 + 2.0 * GRAVITY * JUMP_HEIGHT) ** 0.5
 MAX_FALL_SPEED = 1400.0      # terminal velocity
 AIR_MOMENTUM_DECAY = 0.0     # px/s^2 lost while faster than run speed (0 = keep it until landing)
 AIR_BRAKE = 1500.0           # px/s^2 lost while holding against your momentum
@@ -61,28 +64,121 @@ CANCEL_VX_CAP = 900.0        # horizontal speed kept by the cancel
 CANCEL_VY = -500.0           # the small hop the cancel gives (negative = up)
 
 # --- Seismic Slam --------------------------------------------------------------
-SLAM_LEAP_SPEED = 900.0      # speed along the aimed angle during the rise
-SLAM_RISE_TIME = 0.15        # gravity is off during the rise
-SLAM_FALL_SPEED = 1800.0     # constant downward speed while driving into the floor
-SLAM_FALL_VX_MULT = 1.0      # how much of the rise's sideways speed the fall keeps
+# The slam is an arc towards the side the mouse is on. Its shape blends between two
+# paths by how high you aim: at or below horizontal = long low arc, straight up =
+# high arc that still travels forward. Each is given as apex height and landing
+# distance on flat ground (px); the launch speed is worked out from these.
+SLAM_LOW_APEX = 112.0        # aim at/below horizontal: rises 3.5 tiles...
+SLAM_LOW_DISTANCE = 512.0    # ...and lands 16 tiles away
+SLAM_HIGH_APEX = 288.0       # aim straight up: rises 9 tiles...
+SLAM_HIGH_DISTANCE = 416.0   # ...and lands 13 tiles away
+SLAM_RISE_GRAVITY = 4200.0   # stronger than normal gravity, so a slam cancel (normal gravity) goes higher
+SLAM_FALL_GRAVITY = 6000.0   # after the apex it drives down hard...
+SLAM_FALL_SPEED = 1800.0     # ...up to this speed
+SLAM_FALL_VX_MULT = 0.75     # sideways speed kept after the apex (makes the end of the arc steeper)
 SLAM_COOLDOWN = 3.0          # starts when the slam starts
 SLAM_LAND_TIME = 0.18        # landing lag (skipped by the bhop slam)
 SLAM_SHOCKWAVE_RADIUS = 96.0
 SLAM_SHOCKWAVE_TIME = 0.15   # time for the shockwave lines to reach the radius
-# Aim angles in degrees above horizontal: W = up, W+A/D = up-forward,
-# nothing or A/D = forward (a low leap), S (+A/D) = down-forward.
-SLAM_ANGLE_UP = 90.0
-SLAM_ANGLE_UP_FORWARD = 50.0
-SLAM_ANGLE_FORWARD = 25.0
-SLAM_ANGLE_DOWN_FORWARD = -45.0
 
 # --- Slam techs ----------------------------------------------------------------
-BHOP_JUMP_SPEED = 820.0      # bhop slam: jump held on landing keeps vx and jumps this hard
 SLIDE_START_SPEED = 750.0    # slope slam: minimum downhill speed when the slide starts
 SLIDE_GRAVITY = 1600.0       # downhill acceleration (multiplied by the slope's steepness)
 SLIDE_STEER = 900.0          # px/s^2 from holding left/right while sliding
 SLIDE_FRICTION = 1200.0      # px/s^2 lost on flat ground; below run speed the slide ends
 SLIDE_MAX_SPEED = 1100.0
+
+# --- Combat --------------------------------------------------------------------
+HITSTOP_HIT = 8              # ticks the world freezes on a normal hit (8 at 120 Hz ~ 67 ms)
+HITSTOP_WALL_SLAM = 14       # ...and on a wall slam
+SHAKE_HIT = 0.18
+SHAKE_WALL_SLAM = 0.7
+ENEMY_FLASH_TIME = 0.08      # white flash on a hit enemy
+PUNCH_DAMAGE_MIN = 30.0      # tap punch
+PUNCH_DAMAGE_MAX = 80.0      # full charge
+PUNCH_KNOCKBACK_MIN = 500.0  # enemy knockback speed, tap -> full charge
+PUNCH_KNOCKBACK_MAX = 1100.0
+PUNCH_KNOCKBACK_LIFT = 180.0 # small upward pop on punched enemies
+PUNCH_HIT_RECOIL = 120.0     # the player bounces back this fast when the punch connects
+PUNCH_REACH = 22             # fist hitbox reaches this far in front of the body
+WALL_SLAM_DAMAGE = 40.0      # bonus damage for being knocked into a wall
+WALL_SLAM_STUN = 0.5
+WALL_SLAM_MIN_SPEED = 350.0  # knockback speed needed for a wall impact to count
+WALL_SLAM_BOUNCE = 90.0
+KNOCKBACK_TIME = 0.35        # knocked-back enemies fly uncontrolled this long
+KNOCKBACK_DRAG = 1800.0      # px/s^2 slowdown of knocked-back enemies (full punch flies ~10 tiles)
+SLAM_DAMAGE = 25.0
+SLAM_KNOCKBACK = 260.0       # pushed away from the landing point
+SLAM_KNOCKBACK_LIFT = 380.0
+SLAM_HITBOX_HEIGHT = 40      # the shockwave hits things this close to the floor
+SLAM_HITBOX_TIME = 0.1
+SLAM_SLOW_TIME = 1.5
+SLAM_SLOW_MULT = 0.5
+CONTACT_SHRINK = 4           # enemy bodies hurt you only this far inside their outline
+
+# --- Hand Cannon ----------------------------------------------------------------
+CANNON_PELLETS = 5
+CANNON_SHOTS = 4
+CANNON_RELOAD = 0.65         # one shot refills every this many seconds
+CANNON_FIRE_INTERVAL = 0.22  # minimum time between shots
+CANNON_RANGE = 192.0         # ~6 tiles
+CANNON_SPREAD = 8.0          # degrees from the centre line to the outer pellets
+CANNON_PELLET_DAMAGE = 6.0
+CANNON_KNOCKBACK = 60.0
+CANNON_TRACER_TIME = 0.04    # tracers vanish within 2-3 frames
+
+# --- Player health ----------------------------------------------------------------
+PLAYER_MASKS = 5
+MASK_HP = 30.0               # one enemy hit = 30 points; overhealth absorbs hits in these units
+OVERHEALTH_PER_HIT = 30.0    # The Best Defense: per enemy hit by punch or slam
+OVERHEALTH_MAX = 150.0
+OVERHEALTH_DECAY_DELAY = 1.5
+OVERHEALTH_DECAY = 3.0       # points per second once the delay has passed
+INVULN_TIME = 1.0            # after being hit
+HURT_TIME = 0.2              # no control for this long after being hit
+HURT_KNOCKBACK_X = 280.0     # kept below run speed so it doesn't count as momentum
+HURT_KNOCKBACK_Y = -420.0
+HURT_FRICTION = 1600.0
+
+# --- Enemies ---------------------------------------------------------------------
+WALKER_HP = 100.0
+WALKER_SIZE = (36, 34)
+WALKER_PATROL_SPEED = 70.0
+WALKER_NOTICE_X = 260.0      # notices you within this horizontal distance...
+WALKER_NOTICE_Y = 96.0       # ...and this vertical distance
+WALKER_TELEGRAPH = 0.45      # crouch + flashing eyes before the charge
+WALKER_CHARGE_SPEED = 430.0
+WALKER_CHARGE_TIME = 1.2
+WALKER_RECOVER = 0.7         # open to punishment after a charge
+WALKER_DROP = (3, 5)         # currency pieces dropped (min, max)
+
+FLYER_HP = 60.0
+FLYER_SIZE = (34, 26)
+FLYER_SPEED = 160.0
+FLYER_STEER = 6.0            # how quickly it turns towards where it wants to be
+FLYER_KEEP_DISTANCE = 160.0  # stays about this far to the side of you (5 tiles)
+FLYER_HOVER_ABOVE = 96.0
+FLYER_NOTICE = 420.0
+FLYER_AIM_TIME = 0.5         # eye glows this long before it fires
+FLYER_SHOT_COOLDOWN = 2.0
+FLYER_DROP = (2, 4)
+PROJECTILE_SPEED = 220.0     # slow, so it can be dodged
+PROJECTILE_RADIUS = 6
+PROJECTILE_LIFE = 4.0
+
+# --- Aim indicator ----------------------------------------------------------------
+HIDE_SYSTEM_CURSOR = True    # the game draws its own crosshair instead
+CROSSHAIR_RADIUS = 7
+AIM_LINE_START = 24          # the dotted aim line starts this far from the player...
+AIM_DOT_SPACING = 10         # ...has a dot every N px and ends at CANNON_RANGE
+SLAM_PREVIEW_EVERY = 3       # the dotted slam-arc preview draws a dot every N simulated steps
+
+# --- Currency ---------------------------------------------------------------------
+PICKUP_SIZE = 8
+PICKUP_MAGNET_RADIUS = 56.0
+PICKUP_MAGNET_SPEED = 600.0
+PICKUP_COLLECT_RADIUS = 16.0
+PICKUP_BOUNCE = 0.35
 
 # --- Camera --------------------------------------------------------------------
 CAM_FOLLOW_X = 9.0           # how fast the camera catches up (higher = tighter)
@@ -133,6 +229,23 @@ COLOR_TECH_SLAM_CANCEL = (140, 255, 190)
 COLOR_TECH_BHOP = (255, 226, 120)
 COLOR_TECH_SLIDE = (230, 160, 255)
 COLOR_SHOCKWAVE = (235, 240, 255)
+# Enemies: dark bodies, pale faces, orange = danger (eyes, telegraphs, projectiles).
+COLOR_ENEMY_BODY = (52, 56, 92)
+COLOR_ENEMY_FACE = (205, 210, 228)
+COLOR_DANGER = (255, 140, 50)
+COLOR_DANGER_HOT = (255, 210, 140)
+COLOR_STUN = (255, 240, 170)
+COLOR_SLOW = (130, 170, 255)
+COLOR_CRACK = (8, 9, 18)
+COLOR_PICKUP = (236, 226, 190)
+# HUD: small and monochrome.
+COLOR_HUD = (226, 232, 248)
+COLOR_HUD_EMPTY = (54, 62, 104)
+COLOR_OVERHEALTH = (190, 245, 255)
+COLOR_DAMAGE_TEXT = (255, 255, 255)
+COLOR_DAMAGE_WALL = (255, 226, 120)
+COLOR_AIM = (235, 240, 255)          # crosshair, aim line, slam arrow (dimmed on cooldown)
+COLOR_AIM_DIM = (90, 100, 140)
 COLOR_DEBUG_TEXT = (230, 240, 255)
 COLOR_DEBUG_BOX = (90, 255, 140)
 COLOR_DEBUG_PROBE = (255, 90, 90)
@@ -144,12 +257,16 @@ COLOR_DEBUG_PREVIEW = (255, 230, 120)
 KEYS = {
     "left": (pygame.K_a,),
     "right": (pygame.K_d,),
-    "up": (pygame.K_w,),
-    "down": (pygame.K_s,),
     "jump": (pygame.K_SPACE,),
     "punch": (pygame.K_j,),
     "slam": (pygame.K_k,),
+    "cannon": (pygame.K_u,),
     "debug": (pygame.K_F1,),
     "reset": (pygame.K_r,),
     "quit": (pygame.K_ESCAPE,),
+}
+
+# Mouse buttons (1 = left, 2 = middle, 3 = right).
+MOUSE_BUTTONS = {
+    "cannon": (1,),
 }
