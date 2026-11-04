@@ -18,8 +18,9 @@ First-time setup (Python 3.11+):
 .venv/bin/pip install -r requirements.txt
 ```
 
-Controls: A/D run · W/S aim · Space jump (and cancel) · hold J, release: Rocket
-Punch · K (+ W/A/S/D): Seismic Slam · F1 debug · R respawn · Esc quit
+Controls: A/D run · Space jump (and cancel) · hold J, release: Rocket Punch ·
+K: Seismic Slam towards the mouse pointer · U or left click: Hand Cannon towards
+the pointer · F1 debug · R respawn + reset enemies · Esc quit
 
 ## Key numbers
 
@@ -29,7 +30,7 @@ Punch · K (+ W/A/S/D): Seismic Slam · F1 debug · R respawn · Esc quit
 | View | 960x540, scaled to the window (2x = 1920x1080 when it fits) |
 | Tile / player hitbox | 32 px / 28x60 px |
 | Run speed | 300 px/s, instant start/stop |
-| Gravity / jump | 2400 px/s² / 820 px/s (~4.4 tiles), early release x0.5 |
+| Gravity / jump | 2400 px/s² / every jump 120 px high (3.75 tiles), tap or hold (take-off ~770 px/s) |
 | Max fall speed | 1400 px/s |
 | Air momentum | speed above 300 kept until landing; braking against it 1500 px/s² |
 | Jump buffer / coyote | 0.1 s / 0.1 s |
@@ -37,26 +38,40 @@ Punch · K (+ W/A/S/D): Seismic Slam · F1 debug · R respawn · Esc quit
 | Punch dash | 1200 px/s, gravity off, cooldown 1.5 s (starts at release) |
 | Punch end (no cancel) | 0.1 s recovery, speed drops to 300 px/s |
 | Punch jump cancel | keep vx capped at 900 px/s, vy = -500 |
-| Slam leap | 900 px/s for 0.15 s along the aim, gravity off |
-| Slam aim | W 90°, W+A/D 50°, none/A/D 25°, S 45° down |
-| Slam fall | 1800 px/s down, keeps the leap's vx; cooldown 3 s |
+| Aiming | mouse pointer for Hand Cannon and Slam; crosshair + cannon line + slam arc preview |
+| Slam arc | towards the pointer's side; blends by aim height: at/below horizontal = low arc (apex 112 px, lands 512 px away), straight up = high arc (apex 288, lands 416) |
+| Slam physics | rise under 4200 px/s² (normal gravity is 2400), then drive down at 6000 px/s² up to 1800 px/s keeping 75 % of vx; cooldown 3 s |
 | Slam landing | 0.18 s lag, shockwave radius 96 px, shake 0.32 |
-| Bhop slam | jump held on landing: keep vx, vy = -820, no lag |
+| Bhop slam | jump held on landing: a normal 120 px jump that keeps the slam's vx, no lag |
 | Slide (slope slam) | starts ≥ 750 px/s downhill, +1600·steepness px/s², steer 900, flat friction 1200, max 1100 |
 | Slam cancel | J during the rise → punch charge, keeps vx and vy |
 | Slopes | 45° and 22.5° (1:2); feet follow the slope at their middle |
+| Hit-stop | 8 ticks on a hit, 14 on a wall slam (frozen steps keep key presses) |
+| Shake (trauma) | hit 0.18, slam landing 0.32, hurt 0.35, wall punch 0.45, wall slam 0.7 |
+| Punch damage / knockback | 30–80 / 500–1100 px/s by charge, +180 lift; stops at the first enemy |
+| Knockback drag | 1800 px/s² → a full punch pushes ~10 tiles |
+| Wall slam | impact ≥ 350 px/s: +40 damage, 0.5 s stun (wall within ~9 tiles at full charge) |
+| Slam shockwave | 25 damage, push 260 + lift 380, 1.5 s slow at 50 %, 96 px radius, 40 px high |
+| Hand Cannon | towards the pointer (any direction); 5 pellets × 6 dmg, ±8° cone, 192 px range, 4 shots, +1 per 0.65 s, 0.22 s between shots |
+| Health | 5 masks; one enemy hit = 30 points; 1.0 s i-frames; 0.2 s HURT knockback |
+| Overhealth | +30 per enemy hit by punch/slam, max 150, drains 3/s after 1.5 s; absorbs a whole hit first |
+| Walker | 100 HP; patrol 70; notices at 260 px; 0.45 s telegraph; charge 430 for ≤ 1.2 s; 0.7 s recover; drops 3–5 |
+| Flyer | 60 HP; keeps 160 px to the side and 96 px above; 0.5 s aim; shot every 2 s at 220 px/s; drops 2–4 |
 
 ## Measured (scripted runs of the real player code)
 
 | What | Result |
 |---|---|
 | Plain full punch from the edge | crosses 10 tiles (just) |
-| Best reach with no cancel (run, coyote, jump while charging, air punch) — 22,176 tries | 492 px = 15.4 tiles |
+| Best reach with no cancel (run, coyote, jump while charging, air punch) — 22,176 tries | 475 px = 14.8 tiles |
 | Full punch from the edge + jump cancel | ~22 tiles; for 18 tiles cancel in flight steps 19–31 of 32 |
 | Bhop slam (slam forward + hold Space, no punch) | also crosses the 18-tile gap |
-| Slam up from the ground | rises 135 px |
-| Highest feet without slam cancel (jump, air punch, punch cancel, slam) — 15,368 tries | 338 px above the floor |
-| 12-tile ledge (384 px) with jump + slam up + slam cancel | reachable (98 working timings) |
+| Slam aimed straight up / sideways (measured) | apex 295 / 116 px, lands 427 / 531 px away |
+| Highest feet without slam cancel (jump, air punch, punch cancel, slam at 45–90°) — 19,520 tries | 473 px = 14.8 tiles |
+| Highest feet with jump + slam straight up + slam cancel | 643 px = 20.1 tiles |
+| 17-tile ledge (544 px) | needs the slam cancel (249 working timings) |
+| Full punch on a walker | 80 damage, 8-tick freeze, shake 0.16; +40 and 14 ticks / shake 0.71 when slammed into a wall |
+| Hand Cannon at max fire rate | runs empty after 0.9 s (refill is almost as fast as the fire interval) |
 
 ## Stage log
 
@@ -82,9 +97,22 @@ the slope, steer with A/D, jump keeps the speed), slam cancel into a punch
 (mint flash and ring). Slam landings make a shockwave line both ways, dust, rock
 chunks and a short shake. Fix: you can now jump while charging the punch. The
 test room grew to 157x28 tiles with a slope valley, a stairs valley and a
-12-tile ledge that needs the slam cancel. Code split: `entities/abilities.py`
+tall ledge that needs the slam cancel (now 17 tiles). Code split: `entities/abilities.py`
 (punch + slam), `entities/states.py` (State enum and cancel table),
 `render/art.py` (player drawing).
+
+**Stage 3 — Combat.** `combat/hitbox.py` (attack ids, so each attack hits a
+target once; punch and shockwave hitboxes), `combat/damage.py` (health and
+overhealth, hits, knockback, wall slams, hit-stop, shake, Hand Cannon hitscan).
+Player: masks with i-frames and a HURT state, The Best Defense overhealth, Hand
+Cannon (U / left click). Enemies in `entities/enemies.py`: a walker that charges
+after a crouch telegraph and a flyer that keeps its distance and shoots slow
+projectiles after an aim telegraph; both can be knocked back, stunned and
+wall-slammed, and drop currency that flies to you. Cues: white enemy flash and
+spark burst on hits; wall slams add a bigger burst, rings, rock chunks, wall
+cracks, longer hit-stop and stronger shake; damage numbers in F1 only. A minimal
+`ui/hud.py` shows masks, the overhealth segment and currency. The play scene moved
+from main.py to `world/world.py` (the brief's loop uses world.update/draw).
 
 ## Decisions (made where the brief was open)
 
@@ -97,17 +125,48 @@ test room grew to 157x28 tiles with a slope valley, a stairs valley and a
   jump still counts as a punch jump cancel (the brief's fix #1 still holds).
 - Charging in the air moves at 35 % too (same as the ground). Otherwise a
   pre-charged jump would cross the 18-tile gap without a cancel.
-- "Forward" slam is a low 25° leap (not flat), so it reads as a leap.
-- Slam aims: S alone = down-forward in the facing direction (the brief lists
-  up, up-forward, forward, down-forward; there is no straight-down slam).
 - If jump is held when a slam lands on a slope, the bhop wins over the slide.
 - Slam cancel works with J only for now; Block joins in Stage 4.
 - Stairs are smooth ramps for collision (like Overwatch stairs) and drawn as steps.
 - `entities/states.py` is a small extra file (not in the brief's layout) so that
   player.py and abilities.py can share the State enum without a circular import.
 - Player drawing moved to `render/art.py` already (placeholder shapes until Stage 5).
+- One enemy hit = 30 points; overhealth absorbs a hit before a mask, and a
+  remainder under 30 still absorbs the whole hit (Sjef, Stage 3).
+- Damage numbers aren't in the brief: punch 30–80, wall slam +40, shockwave 25,
+  pellet 6; walker 100 HP, flyer 60 HP.
+- The punch stops at the first enemy it hits (as in Overwatch) and the player
+  bounces back slightly. Jump cancel is no longer possible after a hit.
+- Overhealth comes from punch and slam hits only, not the Hand Cannon.
+- Touching an enemy doesn't hurt during PUNCH_FLIGHT or SLAM_FALL; projectiles still do.
+- Aiming uses the mouse pointer (Sjef, Stage 3): the Hand Cannon fires straight at
+  it in any direction; the slam leaps towards the pointer's side and its arc blends
+  from Sjef's drawn "red" path (aim at/below horizontal) to the "blue" path (aim
+  straight up). W/S no longer aim. Facing still follows movement, so you can shoot
+  behind you. The slam rises under stronger gravity than normal, so the slam cancel
+  (which switches to normal gravity) still gives extra height.
+- No variable jump height (Sjef, Stage 3): tapping and holding jump give the
+  same 120 px jump, a bit lower than the old 136 px full jump. This replaces the
+  brief's "releasing jump early halves upward speed". The take-off speed is worked
+  out from JUMP_HEIGHT so the 120 Hz simulation hits it exactly, and normal jumps,
+  coyote jumps, jumps while charging and the bhop slam are all identical.
+  The Stage 1 "4-tile ledge" became a 3-tile ledge so a jump still reaches it.
+- Charging a punch during a slide keeps the slide going (same slide physics) until
+  it runs out, you jump, or you release the punch (Sjef, Stage 3).
+- Because the high slam arc alone climbs ~9 tiles, the tall ledge was raised from
+  12 to 17 tiles and the room got 8 rows of headroom (now 157x36, floor at row 29).
+- An enemy killed by a punch finishes its knockback flight first, so the wall
+  slam still happens on the killing blow.
+- Running out of masks just respawns you at the checkpoint for now; the death
+  ghost and currency loss come in Stage 6. R also resets the enemies.
+- The HUD (masks, overhealth, currency) started in Stage 3 because the overhealth
+  test needs it; Stage 4 adds cooldown icons and the empowered timer.
 
 ## Known issues
+
+- `entities/enemies.py` is 369 lines; adding the heavy enemy in Stage 4 will push
+  it past 400, so it will probably be split then.
+- Enemy and pickup art are placeholder shapes until Stage 5.
 
 - The bhop slam can cross the 18-tile gap without a punch. That fits "momentum is
   the fun", but it means the gap no longer proves the punch cancel on its own.
