@@ -30,6 +30,8 @@ class Particle:
     gravity: float = 0.0
     drag: float = 0.0       # fraction of speed lost per second
     color: tuple[int, int, int] = (255, 255, 255)
+    x2: float = 0.0         # tracer end point
+    y2: float = 0.0
 
 
 def _fade(color: tuple[int, int, int], k: float) -> tuple[int, int, int]:
@@ -85,6 +87,10 @@ class ParticlePool:
     def ring(self, x: float, y: float, start: float, grow: float, life: float, color=C.COLOR_WHITE) -> None:
         self.emit("ring", x, y, life=life, size=start, length=grow, color=color)
 
+    def tracer(self, x: float, y: float, x2: float, y2: float) -> None:
+        """A Hand Cannon pellet line; gone within a few frames."""
+        self.emit("tracer", x, y, x2=x2, y2=y2, life=C.CANNON_TRACER_TIME, size=1, color=C.COLOR_WHITE)
+
     def streak(self, x: float, y: float, direction: int, length: float) -> None:
         """A speed line left behind by the dash; it stays put and fades."""
         self.emit("streak", x, y, vx=direction, life=0.12, size=2, length=length, color=C.COLOR_WHITE)
@@ -98,7 +104,7 @@ class ParticlePool:
             if p.life <= 0:
                 p.alive = False
                 continue
-            if p.kind == "streak":
+            if p.kind in ("streak", "tracer"):
                 continue
             p.vy += p.gravity * dt
             damp = max(0.0, 1.0 - p.drag * dt)
@@ -122,6 +128,8 @@ class ParticlePool:
             elif p.kind == "streak":
                 tail = x - p.vx * p.length * k
                 pygame.draw.line(surface, color, (x, y), (tail, y), round(p.size))
+            elif p.kind == "tracer":
+                pygame.draw.line(surface, color, (x, y), (p.x2 - ox, p.y2 - oy), 1)
             elif p.kind == "spark":
                 speed = math.hypot(p.vx, p.vy) or 1.0
                 tx, ty = x - p.vx / speed * p.length * k, y - p.vy / speed * p.length * k
