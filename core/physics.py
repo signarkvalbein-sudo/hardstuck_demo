@@ -121,7 +121,24 @@ def _move_x(body: Body, dx: float, grid: TileGrid) -> int:
             return 1
         body.x = (col + 1) * C.TILE
         return -1
+    if was_on_slope and not _on_slope(body, grid):
+        _step_onto_crest(body, grid)
     return 0
+
+
+def _step_onto_crest(body: Body, grid: TileGrid) -> None:
+    """Just moved past the top of a slope onto flat ground: put the feet on that floor.
+
+    The slope surface ends a few px below the flat floor next to it (the feet follow
+    the middle of the body). Walking hides this because gravity pushes the feet back
+    out of the floor, but a move with no Y part (the punch dash) would then hit the
+    floor's edge as a wall on the next step.
+    """
+    row = math.floor((body.feet - EPS) / C.TILE)
+    col = math.floor(body.cx / C.TILE)
+    if (grid.is_solid(col, row) and not grid.is_solid(col, row - 1)
+            and body.feet - row * C.TILE <= C.SLOPE_STEP):
+        body.y = row * C.TILE - body.h
 
 
 def _move_y(body: Body, dy: float, grid: TileGrid) -> int:

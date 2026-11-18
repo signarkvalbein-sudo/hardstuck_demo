@@ -127,6 +127,11 @@ class World:
         elif e.kind == "shoot":
             self.projectiles.append(Projectile(e.x, e.y, *e.velocity))
             fx.ring(e.x, e.y, 3, 10, 0.1, color=C.COLOR_DANGER)
+        elif e.kind == "heavy_smash":
+            fx.shockwave(e.x, e.y)
+            fx.dust(e.x, e.y, 12, e.direction)
+            fx.rocks(e.x, e.y, 10)
+            self.camera.add_shake(C.SHAKE_HEAVY_SMASH)
 
     def _on_player_event(self, e: PlayerEvent) -> None:
         """Turn player events into the visible cues (and the cannon shot)."""
@@ -170,6 +175,20 @@ class World:
             fx.sparks(e.x - e.direction * 10, e.y, 2, e.direction, color=C.COLOR_TECH_BHOP)
         elif e.kind == "cannon":
             fire_cannon(self, e.x, e.y, e.angle)
+        elif e.kind == "block_start":
+            fx.ring(e.x, e.y, 6, 18, 0.12, color=C.COLOR_SHIELD)
+        elif e.kind == "block_hit":
+            big = e.strength > C.ENEMY_HIT_DAMAGE
+            fx.sparks(e.x + e.direction * 12, e.y, 16 if big else 8, -e.direction)
+            fx.ring(e.x + e.direction * 12, e.y, 6, 34 if big else 20, 0.15)
+            self.camera.add_shake(0.3 if big else 0.12)
+        elif e.kind == "empowered":
+            fx.ring(e.x, e.y, 12, 70, 0.35, color=C.COLOR_EMPOWER)
+            fx.ring(e.x, e.y, 6, 40, 0.25, color=C.COLOR_EMPOWER_HOT)
+            fx.sparks(e.x, e.y, 18, -e.direction, color=C.COLOR_EMPOWER_HOT)
+            self.camera.add_shake(0.25)
+        elif e.kind == "empower_spark":
+            fx.sparks(e.x, e.y, 1, random.choice((-1, 1)), color=C.COLOR_EMPOWER_HOT)
         elif e.kind == "hurt":
             fx.sparks(e.x, e.y, 10, -e.direction)
             fx.ring(e.x, e.y, 10, 30, 0.2, color=C.COLOR_OVERHEALTH if e.strength else C.COLOR_WHITE)
@@ -191,4 +210,4 @@ class World:
         draw_player(view, self.player, ox, oy)
         self.particles.draw(view, ox, oy)
         draw_aim(view, self.player, self.room, self.input.mouse_view, ox, oy)
-        self.hud.draw(view, self.player.health, self.currency)
+        self.hud.draw(view, self.player, self.currency)

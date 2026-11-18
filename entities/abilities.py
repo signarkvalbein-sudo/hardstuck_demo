@@ -1,4 +1,4 @@
-"""Player abilities: Rocket Punch and Seismic Slam, with their techs.
+"""Player abilities: Rocket Punch, Seismic Slam, Power Block and Hand Cannon, with their techs.
 
 Each ability is a mixin: a class that only adds methods. `Player` inherits from
 both, so the ability code lives here but still works on the player through `self`
@@ -80,9 +80,15 @@ class PunchMixin:
     def _start_flight(self: Player, inp: Input) -> None:
         self.punch_frac = self.charge / C.PUNCH_CHARGE_TIME
         self.punch_tapped = self.charge < C.PUNCH_UNCHARGED_TIME
-        self.punch_left = self.punch_distance(self.charge)
+        # Empowered (from Power Block): faster, further, and it hits a group. Used up by this punch.
+        self.punch_empowered = self.empowered.active
+        boost_speed = C.EMPOWER_SPEED_MULT if self.punch_empowered else 1.0
+        boost_dist = C.EMPOWER_DISTANCE_MULT if self.punch_empowered else 1.0
+        self.empowered.clear()
+        self.punch_speed = C.PUNCH_DASH_SPEED * boost_speed
+        self.punch_left = self.punch_distance(self.charge) * boost_dist
         self.trail_life = _lerp(C.TRAIL_LIFE_TAP, C.TRAIL_LIFE_FULL, self.punch_frac)
-        self.body.vx = self.facing * C.PUNCH_DASH_SPEED
+        self.body.vx = self.facing * self.punch_speed
         self.body.vy = 0.0
         self.punch_cd.start(C.PUNCH_COOLDOWN)
         self.punch_attack = new_attack_id()
@@ -96,14 +102,17 @@ class PunchMixin:
     def _update_flight(self: Player, dt: float, inp: Input) -> None:
         if self._try_jump_cancel(inp):
             return
-        self.body.vx = self.facing * C.PUNCH_DASH_SPEED
+        self.body.vx = self.facing * self.punch_speed
         self.body.vy = 0.0              # gravity is off during the dash
-        self._add_afterimage(C.COLOR_TRAIL_PUNCH, self.trail_life, stretched=True)
+        trail = C.COLOR_EMPOWER if self.punch_empowered else C.COLOR_TRAIL_PUNCH
+        self._add_afterimage(trail, self.trail_life, stretched=True)
 
     def _move_flight(self: Player, dt: float, room: TileGrid) -> None:
-        step = min(C.PUNCH_DASH_SPEED * dt, self.punch_left)
+        step = min(self.punch_speed * dt, self.punch_left)
         self.punch_left -= step
-        result = move_and_collide(self.body, self.facing * step, 0.0, room)
+        # On the ground the dash hugs it (down slopes too); once airborne it flies straight.
+        snap = step + 2.0 if self.on_ground else 0.0
+        result = move_and_collide(self.body, self.facing * step, 0.0, room, snap)
         if result.hit_x:
             self._punch_hit_wall()
         elif self.punch_left <= 0.0:
@@ -163,7 +172,8 @@ class SlamMixin:
 
         The arc's shape is a blend of the low and high paths in config (apex height
         and landing distance). Working backwards from those: the apex height gives
-        the upward speed, and the distance gives the sideways speed.
+        the upward speed, and the distance gives the sideways speed. Speed above
+        RUN_SPEED in the slam's direction is partly added on top (momentum carry).
         """
         elevation, side = self.slam_direction()
         t = elevation / 90.0
@@ -172,6 +182,7 @@ class SlamMixin:
         vy = math.sqrt(2.0 * C.SLAM_RISE_GRAVITY * apex)
         rise_time = vy / C.SLAM_RISE_GRAVITY
         vx = distance / (rise_time + C.SLAM_FALL_VX_MULT * _slam_fall_time(apex))
+        vx += C.SLAM_MOMENTUM_KEEP * max(0.0, side * self.body.vx - C.RUN_SPEED)
         return side * vx, -vy, side
 
     def _try_start_slam(self: Player, inp: Input) -> bool:
@@ -198,16 +209,17 @@ class SlamMixin:
             self._set_state(State.SLAM_FALL)
 
     def _try_slam_cancel(self: Player, inp: Input) -> bool:
-        """Slam cancel: J during the rise starts a punch charge and keeps the rise's vy.
-
-        Block will be able to do this too from Stage 4.
-        """
-        if not inp.pressed("punch") or self.punch_cd.active:
+        """Slam cancel: Punch or Block during the rise; keeps the rise's vx and vy."""
+        if inp.pressed("punch") and not self.punch_cd.active:
+            self._begin_charge()            # vx and vy are left untouched
+            self._record_tech("SLAM CANCEL")
+        elif inp.pressed("block") and not self.block_cd.active:
+            self._begin_block()
+            self._record_tech("SLAM CANCEL (BLOCK)")
+        else:
             return False
         self._flash(C.COLOR_TECH_SLAM_CANCEL)
-        self._record_tech("SLAM CANCEL")
         self._emit("slam_cancel", *self.center, direction=self.facing)
-        self._begin_charge()            # vx and vy are left untouched
         return True
 
     def _update_slam_fall(self: Player, dt: float, inp: Input) -> None:
@@ -284,7 +296,8 @@ class SlamMixin:
 
     def _update_slide(self: Player, dt: float, inp: Input) -> None:
         """SLIDE: follow the surface fast. Jump keeps the speed; steer with A/D."""
-        if self._try_jump(inp) or self._try_start_slam(inp) or self._try_start_punch(inp):
+        if (self._try_jump(inp) or self._try_start_slam(inp) or self._try_start_punch(inp)
+                or self._try_start_block(inp)):
             return
         still_sliding = self._slide_physics(dt, inp)
         self._apply_gravity(dt)
@@ -313,6 +326,52 @@ class SlamMixin:
         if info is not None and self._step % C.SLIDE_SPARK_EVERY == 0:
             self._emit("slide", *self.feet, direction=self.facing)
         return info is not None or abs(speed) > C.RUN_SPEED
+
+
+class BlockMixin:
+    """Power Block: hold to guard the front (the pointer's side). Blocking 100 damage
+    makes the next punch Empowered."""
+
+    def _try_start_block(self: Player, inp: Input) -> bool:
+        if not inp.pressed("block") or self.block_cd.active:
+            return False
+        self._begin_block()
+        return True
+
+    def _begin_block(self: Player) -> None:
+        self.block_timer.start(C.BLOCK_MAX_TIME)
+        self.absorbed = 0.0
+        self.facing = self.aim_side()
+        self._set_state(State.BLOCK)
+        self._emit("block_start", *self.gauntlet_point(), direction=self.facing)
+
+    def _end_block(self: Player) -> None:
+        self.block_cd.start(C.BLOCK_COOLDOWN)
+
+    def _update_block(self: Player, dt: float, inp: Input) -> None:
+        if not inp.held("block") or not self.block_timer.active:
+            self._end_block()
+            self._set_state(State.IDLE if self.on_ground else State.AIR)
+            return
+        if inp.jump_buffered and (self.on_ground or inp.coyote.active):
+            self._end_block()
+            self._try_jump(inp)
+            return
+        if inp.pressed("punch") and not self.punch_cd.active:
+            self._end_block()               # block -> punch: the Empowered follow-up
+            self._begin_charge()
+            return
+        direction = inp.axis_x()
+        slow = C.RUN_SPEED * C.BLOCK_MOVE_MULT
+        if self.block_push.active:
+            pass                            # being shoved back by a blocked hit
+        elif self.on_ground:
+            self.body.vx = direction * slow
+        else:
+            self._air_control(direction, dt, control_speed=slow)
+        self.facing = self.aim_side()       # the guarded side follows the pointer
+        self._apply_gravity(dt)
+
 
 class CannonMixin:
     """Hand Cannon: a short shotgun burst from the normal arm. Weak on purpose."""

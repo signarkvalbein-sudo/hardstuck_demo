@@ -1,195 +1,29 @@
-"""Regular enemies (walker, flyer), their projectiles and the currency they drop.
+"""Enemy kinds (walker, flyer, heavy), their projectiles and the currency they drop.
 
-Each enemy is a small state machine like the player. The shared part (taking
-damage, being knocked back, wall slams, stun) lives in `Enemy`; each kind only
-writes its own `_think` for its normal behaviour. Drawing is in render/art.py.
+The shared part (taking damage, knockback, wall slams, stun) is in
+entities/enemy_base.py; each kind here only writes its own `_think`.
+Drawing is in render/art.py.
 """
 from __future__ import annotations
 
 import math
 import random
 from dataclasses import dataclass
-from enum import Enum, auto
 from typing import TYPE_CHECKING
 
 import pygame
 
 import config as C
-from combat.hitbox import HitMemory, hurtbox
-from core.physics import Body, TileGrid, move_and_collide, slope_surface, touching_ground
+from combat.hitbox import new_attack_id
+from core.physics import Body, TileGrid, move_and_collide, slope_surface
 from core.timers import Countdown
+from entities.enemy_base import Enemy, EnemyEvent, EnemyState
 
 if TYPE_CHECKING:
     from entities.player import Player
 
-
-class EnemyState(Enum):
-    PATROL = auto()
-    TELEGRAPH = auto()
-    CHARGE = auto()
-    RECOVER = auto()
-    HOVER = auto()
-    AIM = auto()
-    KNOCKBACK = auto()
-    STUNNED = auto()
-    DEAD = auto()
-
-
-@dataclass
-class EnemyEvent:
-    kind: str                   # wall_slam, die, shoot
-    x: float
-    y: float
-    direction: int = 0
-    velocity: tuple[float, float] = (0.0, 0.0)
-
-
-class Enemy:
-    MAX_HP = 100.0
-    SIZE = (32, 32)
-    DROP = (1, 1)
-    FLYING = False
-
-    def __init__(self, x: float, y: float) -> None:
-        self.body = Body(x, y, *self.SIZE)
-        self.hp = self.MAX_HP
-        self.facing = -1
-        self.state = EnemyState.PATROL
-        self.timer = Countdown()            # time left in the current behaviour state
-        self.flash = Countdown()
-        self.knock = Countdown()
-        self.stun = Countdown()
-        self.slow = Countdown()
-        self.hit_memory = HitMemory()
-        self.on_ground = False
-        self.hit_wall = False
-        self.dying = False                  # out of HP, finishing its knockback flight
-        self.dead = False
-        self.time = random.uniform(0, 10)   # so flyers don't all bob in sync
-        self.events: list[EnemyEvent] = []
-
-    # --- queries -------------------------------------------------------------------
-    @property
-    def center(self) -> tuple[float, float]:
-        return self.body.cx, self.body.y + self.body.h / 2
-
-    @property
-    def hurtbox(self) -> pygame.Rect:
-        return hurtbox(self.body)
-
-    @property
-    def contact_active(self) -> bool:
-        """Touching it hurts, unless it's knocked around, stunned or dying."""
-        return not self.dying and self.state not in (EnemyState.KNOCKBACK, EnemyState.STUNNED, EnemyState.DEAD)
-
-    @property
-    def speed_mult(self) -> float:
-        return C.SLAM_SLOW_MULT if self.slow.active else 1.0
-
-    def _emit(self, kind: str, x: float, y: float, direction: int = 0,
-              velocity: tuple[float, float] = (0.0, 0.0)) -> None:
-        self.events.append(EnemyEvent(kind, x, y, direction, velocity))
-
-    # --- damage -----------------------------------------------------------------------
-    def take_damage(self, damage: float, kvx: float = 0.0, kvy: float = 0.0) -> None:
-        if self.dead:
-            return
-        self.hp -= damage
-        self.flash.start(C.ENEMY_FLASH_TIME)
-        if self.hp <= 0:
-            self.dying = True
-        if kvx or kvy:
-            self.body.vx, self.body.vy = kvx, kvy
-            if kvx:
-                self.facing = -1 if kvx > 0 else 1   # it faces the hit
-            self.knock.start(C.KNOCKBACK_TIME)
-            self.state = EnemyState.KNOCKBACK
-        elif self.dying:
-            self.die()
-
-    def die(self) -> None:
-        if not self.dead:
-            self.dead = True
-            self.state = EnemyState.DEAD
-            self._emit("die", *self.center)
-
-    # --- update -----------------------------------------------------------------------
-    def update(self, dt: float, player: Player, room: TileGrid) -> None:
-        if self.dead:
-            return
-        self.time += dt
-        for t in (self.timer, self.flash, self.knock, self.stun, self.slow):
-            t.tick(dt)
-        if self.state is EnemyState.KNOCKBACK:
-            self._update_knockback(dt, room)
-        else:
-            if self.state is EnemyState.STUNNED:
-                self._update_stunned(dt)
-            else:
-                self._think(dt, player, room)
-            self._move(dt, room)
-        if self.body.y > room.pixel_h + C.FALL_RESPAWN_MARGIN:  # type: ignore[attr-defined]
-            self.dead = True
-            self.state = EnemyState.DEAD
-
-    def _think(self, dt: float, player: Player, room: TileGrid) -> None:
-        raise NotImplementedError
-
-    def _after_knockback(self) -> None:
-        raise NotImplementedError
-
-    def _move(self, dt: float, room: TileGrid) -> None:
-        b = self.body
-        snap = abs(b.vx) * dt + 2.0 if (self.on_ground and not self.FLYING and b.vy >= 0) else 0.0
-        result = move_and_collide(b, b.vx * dt, b.vy * dt, room, snap)
-        self.hit_wall = bool(result.hit_x)
-        if result.hit_x:
-            b.vx = 0.0
-        if result.hit_floor or result.hit_ceiling:
-            b.vy = 0.0
-        self.on_ground = touching_ground(b, room, snap=b.vy >= 0)
-
-    def _update_knockback(self, dt: float, room: TileGrid) -> None:
-        b = self.body
-        if not self.FLYING:
-            b.vy = min(b.vy + C.GRAVITY * dt, C.MAX_FALL_SPEED)
-        # Drag always applies, so knockback distance is predictable (~10 tiles at full charge).
-        b.vx -= math.copysign(min(abs(b.vx), C.KNOCKBACK_DRAG * dt), b.vx)
-        if self.FLYING:
-            b.vy -= math.copysign(min(abs(b.vy), C.KNOCKBACK_DRAG * dt), b.vy)
-        speed = b.vx
-        result = move_and_collide(b, b.vx * dt, b.vy * dt, room)
-        if result.hit_floor or result.hit_ceiling:
-            b.vy = 0.0
-        self.on_ground = touching_ground(b, room, snap=b.vy >= 0)
-        if result.hit_x:
-            b.vx = 0.0
-            if abs(speed) >= C.WALL_SLAM_MIN_SPEED:
-                # Wall slam: report it (damage.py adds the bonus), bounce off, get stunned.
-                direction = 1 if speed > 0 else -1
-                wall_x = b.x + b.w if direction > 0 else b.x
-                self._emit("wall_slam", wall_x, self.center[1], direction)
-                b.vx = -direction * C.WALL_SLAM_BOUNCE
-                self.stun.start(C.WALL_SLAM_STUN)
-                self.state = EnemyState.STUNNED
-                return
-        if not self.knock.active and (self.on_ground or self.FLYING):
-            if self.dying:
-                self.die()
-            else:
-                self._after_knockback()
-
-    def _update_stunned(self, dt: float) -> None:
-        b = self.body
-        if not self.FLYING:
-            b.vy = min(b.vy + C.GRAVITY * dt, C.MAX_FALL_SPEED)
-        b.vx -= math.copysign(min(abs(b.vx), C.KNOCKBACK_DRAG * dt), b.vx)
-        if self.FLYING:
-            b.vy *= max(0.0, 1.0 - 6.0 * dt)
-        if self.dying:
-            self.die()
-        elif not self.stun.active:
-            self._after_knockback()
+__all__ = ["Enemy", "EnemyEvent", "EnemyState", "Walker", "Flyer", "Heavy", "Projectile", "Pickup",
+           "spawn_enemies"]
 
 
 class Walker(Enemy):
@@ -297,6 +131,86 @@ class Flyer(Enemy):
         self.state = EnemyState.HOVER
 
 
+class Heavy(Enemy):
+    """Big and slow. Walks up to you, raises its arm (0.8 s telegraph), then smashes
+    the floor in front of it for 100 damage. Block it, dodge it, or get behind it."""
+    MAX_HP = C.HEAVY_HP
+    SIZE = C.HEAVY_SIZE
+    DROP = C.HEAVY_DROP
+    KNOCKBACK_MULT = C.HEAVY_KNOCKBACK_MULT
+
+    def __init__(self, x: float, y: float) -> None:
+        super().__init__(x, y)
+        self.attack_cd = Countdown()
+        self.smash_attack = 0
+
+    @property
+    def smash_rect(self) -> pygame.Rect | None:
+        """The smash hitbox, only while the smash is active."""
+        if self.state is not EnemyState.SMASH:
+            return None
+        b = self.body
+        front = b.x + b.w if self.facing > 0 else b.x - C.HEAVY_SMASH_REACH
+        return pygame.Rect(round(front), round(b.feet - C.HEAVY_SMASH_HEIGHT),
+                           C.HEAVY_SMASH_REACH, C.HEAVY_SMASH_HEIGHT)
+
+    def danger_zone(self) -> pygame.Rect:
+        """Where the smash will land (drawn on the floor during the wind-up)."""
+        b = self.body
+        front = b.x + b.w if self.facing > 0 else b.x - C.HEAVY_SMASH_REACH
+        return pygame.Rect(round(front), round(b.feet - 6), C.HEAVY_SMASH_REACH, 6)
+
+    def _think(self, dt: float, player: Player, room: TileGrid) -> None:
+        self.attack_cd.tick(dt)
+        b = self.body
+        b.vy = min(b.vy + C.GRAVITY * dt, C.MAX_FALL_SPEED)
+        dx = player.body.cx - b.cx
+        dy = player.body.feet - b.feet
+        s = self.state
+        if s is EnemyState.PATROL:
+            noticed = abs(dx) < C.HEAVY_NOTICE_X and abs(dy) < C.HEAVY_NOTICE_Y
+            if noticed:
+                self.facing = 1 if dx > 0 else -1
+            elif self.on_ground and (self.hit_wall or not self._ground_ahead(room)):
+                self.facing = -self.facing
+            close = abs(dx) - b.w / 2 < C.HEAVY_ATTACK_RANGE and abs(dy) < C.HEAVY_NOTICE_Y
+            if noticed and close and not self.attack_cd.active:
+                b.vx = 0.0
+                self.timer.start(C.HEAVY_WINDUP)
+                self.state = EnemyState.TELEGRAPH
+                return
+            ahead = self._ground_ahead(room)
+            b.vx = self.facing * C.HEAVY_WALK_SPEED * self.speed_mult if ahead or not self.on_ground else 0.0
+        elif s is EnemyState.TELEGRAPH:
+            b.vx = 0.0                      # facing is locked: get behind it to dodge
+            if not self.timer.active:
+                self.smash_attack = new_attack_id()
+                self.timer.start(C.HEAVY_SMASH_TIME)
+                self.state = EnemyState.SMASH
+                zone = self.danger_zone()
+                self._emit("heavy_smash", zone.centerx, b.feet, self.facing)
+        elif s is EnemyState.SMASH:
+            b.vx = 0.0
+            if not self.timer.active:
+                self.timer.start(C.HEAVY_RECOVER)
+                self.state = EnemyState.RECOVER
+        elif s is EnemyState.RECOVER:
+            b.vx = 0.0
+            if not self.timer.active:
+                self.attack_cd.start(C.HEAVY_ATTACK_COOLDOWN)
+                self.state = EnemyState.PATROL
+
+    def _ground_ahead(self, room: TileGrid) -> bool:
+        x = self.body.cx + self.facing * (self.body.w / 2 + 4)
+        feet = self.body.feet
+        col, row = math.floor(x / C.TILE), math.floor((feet + 4) / C.TILE)
+        return room.is_solid(col, row) or slope_surface(room, x, feet + 4) is not None
+
+    def _after_knockback(self) -> None:
+        self.timer.start(C.HEAVY_RECOVER * 0.5)
+        self.state = EnemyState.RECOVER
+
+
 @dataclass
 class Projectile:
     x: float
@@ -355,7 +269,7 @@ class Pickup:
             b.vy = 0.0
 
 
-ENEMY_KINDS: dict[str, type[Enemy]] = {"w": Walker, "b": Flyer}
+ENEMY_KINDS: dict[str, type[Enemy]] = {"w": Walker, "b": Flyer, "h": Heavy}
 
 
 def spawn_enemies(spawns: list[tuple[str, float, float]]) -> list[Enemy]:

@@ -7,7 +7,7 @@ Legend:
     F  22.5° down-right, upper half     f  22.5° down-right, lower half
     [  stairs up to the right (45°)     ]  stairs down to the right (45°)
     P  player start         S  checkpoint (respawn point)
-    w  walker enemy         b  flyer enemy (hovers where it is placed)
+    w  walker enemy         b  flyer enemy (hovers where it is placed)    h  heavy enemy
 Spawn letters sit in the air tile right above the floor they stand on.
 A slope tile needs a solid tile under it.
 """
@@ -27,7 +27,7 @@ SLOPES: dict[str, tuple[float, float]] = {
     "[": (0, 32), "]": (32, 0),
 }
 STAIRS = "[]"
-ENEMY_LETTERS = "wb"
+ENEMY_LETTERS = "wbh"
 
 # Test room (157 x 36 tiles). Left to right:
 #   Stage 1: start | 10-tile gap | 18-tile gap | pillar | 3-tile ledge
@@ -62,7 +62,7 @@ TEST_ROOM = [
     "#...................................................................................................................................................#########",
     "#..............................................................##.......########....................................................................#########",
     "#..............................................................##.......########....................................................................#########",
-    "#..P......w................S.............................S.....##...w...########....w...S......................................S............w.......#########",
+    "#..P......w................S.............................S.....##...w...########....w...Sh.....................................S..h.........w.......#########",
     "###############..........############..................#####################################\\.............rR####]..........[#################################",
     "###############..........############..................######################################\\..........rR#######]........[##################################",
     "###############..........############..................#######################################\\.......rR##########]......[###################################",
@@ -76,7 +76,7 @@ TEST_ROOM = [
 TEST_LABELS = [
     (2, 23, "A/D run   SPACE jump   hold J, release: Rocket Punch"),
     (2, 24, "K: Seismic Slam towards the pointer   U / left click: Hand Cannon"),
-    (2, 25, "F1 debug   R respawn + reset enemies   ESC quit"),
+    (2, 25, "hold L / right click: Power Block   F1 debug   R respawn + reset enemies"),
     (15, 26, "10-tile gap: punch"),
     (38, 25, "18-tile gap:"),
     (38, 26, "punch + jump cancel"),
@@ -85,6 +85,7 @@ TEST_LABELS = [
     (90, 23, "slopes: walk, slam onto them to slide"),
     (90, 24, "hold SPACE as a slam lands: bhop"),
     (111, 26, "stairs"),
+    (122, 21, "heavy: block its smash to get Empowered"),
     (128, 22, "17-tile ledge:"),
     (128, 23, "jump, aim straight up, K,"),
     (128, 24, "J during the rise = slam cancel"),

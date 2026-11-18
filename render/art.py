@@ -10,12 +10,13 @@ from typing import TYPE_CHECKING
 import pygame
 
 import config as C
-from entities.enemies import EnemyState, Flyer
+from entities.enemies import EnemyState, Flyer, Heavy
 from entities.states import State
 
 if TYPE_CHECKING:
     from combat.damage import Crack
-    from entities.enemies import Enemy, Pickup, Projectile
+    from entities.enemy_base import Enemy
+    from entities.enemies import Pickup, Projectile
     from entities.player import Player
 
 Color = tuple[int, int, int]
@@ -45,6 +46,8 @@ def _gauntlet_rect(player: Player, torso: pygame.Rect, frac: float) -> pygame.Re
         glove.center = (torso.centerx + f * 4, torso.bottom - 4)              # driving down
     elif state in (State.SLAM_LAND, State.SLIDE):
         glove.midbottom = (torso.centerx + f * (torso.w // 2 + 6), torso.bottom)  # on the floor
+    elif state is State.BLOCK:
+        glove.center = (torso.centerx + f * (torso.w // 2 + 2), torso.y + 2)   # up in front of the face
     else:
         glove.center = (torso.centerx + f * (torso.w // 2 - 2), torso.y + 16)
     return glove
@@ -56,7 +59,7 @@ def draw_player(surface: pygame.Surface, player: Player, ox: int, oy: int) -> No
         pygame.draw.rect(surface, lerp_color(C.COLOR_BG, img.color, k),
                          img.rect.move(-ox, -oy), border_radius=6)
     # Flicker while invulnerable after a hit.
-    if player.health.invuln.active and int(player.health.invuln.left * 20) % 2:
+    if player.hurt_flicker.active and int(player.hurt_flicker.left * 20) % 2:
         return
 
     if player.charge_flash.active:
@@ -77,7 +80,10 @@ def draw_player(surface: pygame.Surface, player: Player, ox: int, oy: int) -> No
     charging = player.state is State.PUNCH_CHARGE
     frac = min(player.charge / C.PUNCH_CHARGE_TIME, 1.0) if charging else 0.0
     glove = _gauntlet_rect(player, torso, frac)
-    glove_color = flash or lerp_color(C.COLOR_GAUNTLET, C.COLOR_GAUNTLET_HOT, frac)
+    glove_color = flash or _gauntlet_color(player, frac)
+    if _empowered_visible(player):
+        surface.blit(_glow(38, C.COLOR_EMPOWER_HOT), (glove.centerx - 38, glove.centery - 38),
+                     special_flags=pygame.BLEND_RGB_ADD)
 
     _outlined_rect(surface, arm, C.COLOR_PLAYER_ARM, 3)
     _outlined_rect(surface, torso, fill, 6)
@@ -87,6 +93,59 @@ def draw_player(surface: pygame.Surface, player: Player, ox: int, oy: int) -> No
 
     if charging:
         _draw_charge_ring(surface, player, ox, oy, frac)
+    if player.state is State.BLOCK:
+        _draw_shield(surface, player, body)
+
+
+_glow_cache: dict[tuple[int, Color], pygame.Surface] = {}
+
+
+def _glow(radius: int, color: Color) -> pygame.Surface:
+    """A soft radial glow for additive blending (black adds nothing). Made once, then cached."""
+    key = (radius, color)
+    if key not in _glow_cache:
+        surf = pygame.Surface((radius * 2, radius * 2)).convert()
+        surf.fill((0, 0, 0))
+        for r in range(radius, 0, -2):
+            k = (1 - r / radius) ** 2               # brighter towards the middle
+            pygame.draw.circle(surf, [int(c * k) for c in color], (radius, radius), r)
+        _glow_cache[key] = surf
+    return _glow_cache[key]
+
+
+def _empowered_visible(player: Player) -> bool:
+    """Empowered glows the whole time, but flickers during its last second."""
+    left = player.empowered.left
+    if left <= 0:
+        return False
+    return left > C.EMPOWER_FLICKER_TIME or int(left * 14) % 2 == 0
+
+
+def _gauntlet_color(player: Player, charge_frac: float) -> Color:
+    if _empowered_visible(player):
+        pulse = 0.5 + 0.5 * math.sin(player.time * 18)
+        return lerp_color(C.COLOR_EMPOWER, C.COLOR_EMPOWER_HOT, pulse * 0.6)
+    return lerp_color(C.COLOR_GAUNTLET, C.COLOR_GAUNTLET_HOT, charge_frac)
+
+
+def _draw_shield(surface: pygame.Surface, player: Player, body: pygame.Rect) -> None:
+    """Power Block: a see-through shield in front, flashing white when it absorbs a hit,
+    plus a meter above the head filling towards Empowered."""
+    f = player.facing
+    w, h = 22, body.h + 18
+    shield = pygame.Surface((w, h), pygame.SRCALPHA)
+    hit = player.block_flash.active
+    fill = (255, 255, 255, 170) if hit else (*C.COLOR_SHIELD, 60)
+    pygame.draw.ellipse(shield, fill, (0, 0, w, h))
+    pygame.draw.ellipse(shield, (*C.COLOR_SHIELD, 220), (0, 0, w, h), 2)
+    x = body.centerx + f * (body.w // 2 + 10) - w // 2
+    surface.blit(shield, (x, body.y - 10))
+    bar = pygame.Rect(0, 0, 36, 5)
+    bar.midbottom = (body.centerx, body.y - 14)
+    pygame.draw.rect(surface, C.COLOR_OUTLINE, bar.inflate(4, 4))
+    pygame.draw.rect(surface, C.COLOR_HUD_EMPTY, bar)
+    filled = min(1.0, player.absorbed / C.EMPOWER_THRESHOLD)
+    pygame.draw.rect(surface, C.COLOR_EMPOWER, (bar.x, bar.y, round(bar.w * filled), bar.h))
 
 
 def _draw_charge_ring(surface: pygame.Surface, player: Player, ox: int, oy: int, frac: float) -> None:
@@ -108,7 +167,7 @@ def _draw_charge_ring(surface: pygame.Surface, player: Player, ox: int, oy: int,
 # --- enemies ---------------------------------------------------------------------------
 def _eye_color(enemy: Enemy) -> Color:
     """Orange = danger. Eyes flash bright while the enemy telegraphs an attack."""
-    if enemy.state in (EnemyState.TELEGRAPH, EnemyState.AIM):
+    if enemy.state in (EnemyState.TELEGRAPH, EnemyState.AIM, EnemyState.SMASH):
         return C.COLOR_DANGER_HOT if int(enemy.time * 16) % 2 else C.COLOR_DANGER
     return C.COLOR_DANGER
 
@@ -118,6 +177,8 @@ def draw_enemy(surface: pygame.Surface, enemy: Enemy, ox: int, oy: int) -> None:
         return
     if isinstance(enemy, Flyer):
         _draw_flyer(surface, enemy, ox, oy)
+    elif isinstance(enemy, Heavy):
+        _draw_heavy(surface, enemy, ox, oy)
     else:
         _draw_walker(surface, enemy, ox, oy)
     if enemy.state is EnemyState.STUNNED:
@@ -179,6 +240,45 @@ def _draw_flyer(surface: pygame.Surface, enemy: Enemy, ox: int, oy: int) -> None
         pygame.draw.line(surface, lerp_color(C.COLOR_BG, C.COLOR_DANGER, 0.35 + 0.4 * k),
                          face, (ax - ox, ay - oy), 1)
     pygame.draw.circle(surface, _eye_color(enemy), face, 3)
+
+
+def _draw_heavy(surface: pygame.Surface, enemy: Heavy, ox: int, oy: int) -> None:
+    """Big spiky block with a pale face. Wind-up: arm raised with an orange glow and the
+    danger zone marked on the floor. Smash: arm slammed down in front."""
+    b = enemy.body
+    f = enemy.facing
+    flash = enemy.flash.active
+    body_color = C.COLOR_WHITE if flash else C.COLOR_ENEMY_BODY
+    rect = pygame.Rect(round(b.x - ox), round(b.y - oy), b.w, b.h)
+    if enemy.state is EnemyState.TELEGRAPH:
+        k = 1.0 - enemy.timer.left / C.HEAVY_WINDUP
+        zone = enemy.danger_zone().move(-ox, -oy)
+        blink = int(enemy.time * 12) % 2
+        pygame.draw.rect(surface, C.COLOR_DANGER_HOT if blink else C.COLOR_DANGER, zone, 2)
+        hand = (rect.centerx + f * 10, rect.y - 22 - round(10 * k))
+        surface.blit(_glow(round(16 + 14 * k), C.COLOR_DANGER), (hand[0] - 30, hand[1] - 30),
+                     special_flags=pygame.BLEND_RGB_ADD)
+        pygame.draw.line(surface, C.COLOR_OUTLINE, (rect.centerx + f * 6, rect.y + 10), hand, 12)
+        pygame.draw.line(surface, body_color, (rect.centerx + f * 6, rect.y + 10), hand, 8)
+        pygame.draw.circle(surface, C.COLOR_DANGER, hand, 9)
+    spikes = [(rect.x + i * rect.w // 4, rect.y) for i in range(5)]
+    for i in range(4):
+        tip = ((spikes[i][0] + spikes[i + 1][0]) // 2, rect.y - 10)
+        pygame.draw.polygon(surface, C.COLOR_OUTLINE, [spikes[i], tip, spikes[i + 1]])
+    pygame.draw.rect(surface, C.COLOR_OUTLINE, rect.inflate(6, 6), border_radius=12)
+    pygame.draw.rect(surface, body_color, rect, border_radius=10)
+    if enemy.slow.active:
+        pygame.draw.rect(surface, C.COLOR_SLOW, rect.inflate(6, 6), 2, border_radius=12)
+    face = pygame.Rect(0, 0, rect.w // 2, rect.h // 3)
+    face.center = (rect.centerx + f * rect.w // 6, rect.y + rect.h // 3)
+    pygame.draw.ellipse(surface, C.COLOR_WHITE if flash else C.COLOR_ENEMY_FACE, face)
+    for dx in (-5, 5):
+        pygame.draw.circle(surface, _eye_color(enemy), (face.centerx + dx + f * 2, face.centery), 3)
+    if enemy.state in (EnemyState.SMASH, EnemyState.RECOVER):
+        fist = pygame.Rect(0, 0, 26, 22)
+        fist.midbottom = (rect.centerx + f * (rect.w // 2 + 22), rect.bottom)
+        pygame.draw.rect(surface, C.COLOR_OUTLINE, fist.inflate(4, 4), border_radius=6)
+        pygame.draw.rect(surface, body_color, fist, border_radius=5)
 
 
 def draw_projectile(surface: pygame.Surface, proj: Projectile, ox: int, oy: int) -> None:

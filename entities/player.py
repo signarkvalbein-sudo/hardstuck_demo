@@ -23,7 +23,7 @@ from combat.hitbox import hurtbox
 from core.input import Input
 from core.physics import Body, TileGrid, move_and_collide, touching_ground
 from core.timers import Countdown
-from entities.abilities import CannonMixin, PunchMixin, SlamMixin
+from entities.abilities import BlockMixin, CannonMixin, PunchMixin, SlamMixin
 from entities.states import GROUNDED, State
 
 
@@ -46,7 +46,7 @@ class Afterimage:
     max_life: float
 
 
-class Player(PunchMixin, SlamMixin, CannonMixin):
+class Player(PunchMixin, SlamMixin, BlockMixin, CannonMixin):
     def __init__(self, x: float, y: float) -> None:
         self.body = Body(x, y, C.PLAYER_W, C.PLAYER_H)
         self.state = State.AIR
@@ -67,6 +67,8 @@ class Player(PunchMixin, SlamMixin, CannonMixin):
         self.end_timer = Countdown()
         self.full_charge_announced = False
         self.charge_sliding = False     # charging out of a slide: the slide keeps going
+        self.punch_speed = C.PUNCH_DASH_SPEED
+        self.punch_empowered = False    # the current/last punch was Empowered
         self.trail_life = C.TRAIL_LIFE_TAP
 
         # Seismic Slam
@@ -80,6 +82,7 @@ class Player(PunchMixin, SlamMixin, CannonMixin):
         # Combat
         self.health = Health()
         self.hurt_timer = Countdown()
+        self.hurt_flicker = Countdown()  # flicker after a real hit (not after a blocked one)
         self.punch_attack = 0           # attack id of the current/last punch
         self.shockwave_attack = 0       # attack id of the current/last slam shockwave
         self.shockwave_at = (0.0, 0.0)
@@ -87,6 +90,14 @@ class Player(PunchMixin, SlamMixin, CannonMixin):
         self.cannon_shots = C.CANNON_SHOTS
         self.cannon_reload = Countdown()
         self.cannon_interval = Countdown()
+
+        # Power Block + Empowered
+        self.block_timer = Countdown()  # time left in the current block
+        self.block_cd = Countdown()
+        self.block_push = Countdown()   # shoved back by a blocked hit
+        self.block_flash = Countdown()  # shield flashes white when it absorbs a hit
+        self.absorbed = 0.0             # blocked damage this block, towards EMPOWER_THRESHOLD
+        self.empowered = Countdown()
 
         self.flash = Countdown()        # coloured flash when a tech fires
         self.flash_color = C.COLOR_WHITE
@@ -113,10 +124,12 @@ class Player(PunchMixin, SlamMixin, CannonMixin):
             State.SLAM_LAND: self._update_slam_land,
             State.SLIDE: self._update_slide,
             State.HURT: self._update_hurt,
+            State.BLOCK: self._update_block,
         }
         self._timers = (self.punch_cd, self.end_timer, self.slam_cd,
                         self.slam_land_timer, self.flash, self.charge_flash,
-                        self.hurt_timer, self.shockwave_timer)
+                        self.hurt_timer, self.shockwave_timer, self.block_timer, self.block_cd,
+                        self.block_push, self.block_flash, self.empowered, self.hurt_flicker)
 
     # --- helpers ---------------------------------------------------------------
     @property
@@ -157,6 +170,11 @@ class Player(PunchMixin, SlamMixin, CannonMixin):
         ox, oy = self.aim_origin
         return math.atan2(self.aim[1] - oy, self.aim[0] - ox)
 
+    def aim_side(self) -> int:
+        """+1 if the pointer is to the right, -1 if left (facing if straight above/below)."""
+        dx = math.cos(self.aim_angle())
+        return (1 if dx > 0 else -1) if abs(dx) > 0.02 else self.facing
+
     def slam_direction(self) -> tuple[float, int]:
         """(aim height in degrees 0..90, left/right) for a slam.
 
@@ -185,19 +203,42 @@ class Player(PunchMixin, SlamMixin, CannonMixin):
         self.shockwave_timer.clear()
         self.health.refill()
         self.cannon_shots = C.CANNON_SHOTS
+        self.block_cd.clear()
+        self.empowered.clear()
         self._set_state(State.AIR)
 
-    def take_hit(self, source_x: float) -> None:
-        """An enemy or projectile touched us: lose overhealth or a mask, get knocked back."""
+    def take_hit(self, source_x: float, damage: float = C.ENEMY_HIT_DAMAGE) -> None:
+        """An attack reached us. Blocked from the front: 25 % damage and a shove, and it
+        counts towards Empowered. Otherwise: lose overhealth or masks and get knocked back."""
         if self.health.invuln.active:
             return
-        absorbed = self.health.take_hit()
+        from_front = (source_x - self.body.cx) * self.facing >= 0
+        if self.state is State.BLOCK and from_front:
+            self._blocked_hit(damage)
+            return
+        absorbed = self.health.take_damage(damage)
+        self.health.invuln.start(C.INVULN_TIME)
+        self.hurt_flicker.start(C.INVULN_TIME)
         direction = 1 if self.body.cx >= source_x else -1
         self.body.vx = direction * C.HURT_KNOCKBACK_X
         self.body.vy = C.HURT_KNOCKBACK_Y
         self.hurt_timer.start(C.HURT_TIME)
         self._set_state(State.HURT)
         self._emit("hurt", *self.center, direction=direction, strength=1.0 if absorbed else 0.0)
+
+    def _blocked_hit(self, damage: float) -> None:
+        self.health.take_damage(damage * C.BLOCK_DAMAGE_MULT)
+        self.health.invuln.start(C.BLOCK_INVULN)
+        self.absorbed += damage             # counted before the reduction
+        self.body.vx = -self.facing * C.BLOCK_PUSHBACK
+        self.block_push.start(C.BLOCK_PUSHBACK_TIME)
+        self.block_flash.start(C.FLASH_TIME)
+        self._emit("block_hit", *self.gauntlet_point(), direction=self.facing, strength=damage)
+        if self.absorbed >= C.EMPOWER_THRESHOLD:
+            self.absorbed = 0.0
+            self.empowered.start(C.EMPOWER_TIME)
+            self._record_tech("EMPOWERED")
+            self._emit("empowered", *self.center, direction=self.facing)
 
     # --- main update ------------------------------------------------------------
     def update(self, dt: float, inp: Input, room: TileGrid) -> None:
@@ -210,6 +251,8 @@ class Player(PunchMixin, SlamMixin, CannonMixin):
         self.health.update(dt)
         self._update_cannon(dt)
         self._try_fire_cannon(inp)
+        if self.empowered.active and self._step % C.EMPOWER_SPARK_EVERY == 0:
+            self._emit("empower_spark", *self.gauntlet_point())
         self._handlers[self.state](dt, inp)
         self._move(dt, room)
         self._after_move(inp, room)
@@ -221,7 +264,8 @@ class Player(PunchMixin, SlamMixin, CannonMixin):
     # --- basic states -----------------------------------------------------------
     def _update_grounded(self, dt: float, inp: Input) -> None:
         """IDLE and RUN. Speed snaps to run speed: the ground is the only place vx is clamped."""
-        if self._try_jump(inp) or self._try_start_punch(inp) or self._try_start_slam(inp):
+        if (self._try_jump(inp) or self._try_start_punch(inp) or self._try_start_slam(inp)
+                or self._try_start_block(inp)):
             return
         direction = inp.axis_x()
         self.body.vx = direction * C.RUN_SPEED
@@ -231,7 +275,8 @@ class Player(PunchMixin, SlamMixin, CannonMixin):
         self._apply_gravity(dt)
 
     def _update_air(self, dt: float, inp: Input) -> None:
-        if self._try_jump(inp) or self._try_start_punch(inp) or self._try_start_slam(inp):
+        if (self._try_jump(inp) or self._try_start_punch(inp) or self._try_start_slam(inp)
+                or self._try_start_block(inp)):
             return
         self._air_control(inp.axis_x(), dt)
         self._apply_gravity(dt)
@@ -333,6 +378,8 @@ class Player(PunchMixin, SlamMixin, CannonMixin):
         sx, sy = 1.0, 1.0
         if self.state is State.PUNCH_FLIGHT:
             sx, sy = C.DASH_STRETCH_X, C.DASH_STRETCH_Y
+        elif self.state is State.BLOCK:
+            sx, sy = 1.05, 0.94
         elif self.state is State.SLAM_FALL:
             sx, sy = 0.85, 1.15
         elif self.state is State.SLAM_LAND:

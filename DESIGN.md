@@ -20,7 +20,8 @@ First-time setup (Python 3.11+):
 
 Controls: A/D run · Space jump (and cancel) · hold J, release: Rocket Punch ·
 K: Seismic Slam towards the mouse pointer · U or left click: Hand Cannon towards
-the pointer · F1 debug · R respawn + reset enemies · Esc quit
+the pointer · hold L or right click: Power Block · F1 debug · R respawn + reset
+enemies · Esc quit
 
 ## Key numbers
 
@@ -42,6 +43,7 @@ the pointer · F1 debug · R respawn + reset enemies · Esc quit
 | Slam arc | towards the pointer's side; blends by aim height: at/below horizontal = low arc (apex 112 px, lands 512 px away), straight up = high arc (apex 288, lands 416) |
 | Slam physics | rise under 4200 px/s² (normal gravity is 2400), then drive down at 6000 px/s² up to 1800 px/s keeping 75 % of vx; cooldown 3 s |
 | Slam landing | 0.18 s lag, shockwave radius 96 px, shake 0.32 |
+| Slam momentum | 50 % of your speed above run speed (300) in the slam's direction is added to the slam's vx; moving the other way changes nothing |
 | Bhop slam | jump held on landing: a normal 120 px jump that keeps the slam's vx, no lag |
 | Slide (slope slam) | starts ≥ 750 px/s downhill, +1600·steepness px/s², steer 900, flat friction 1200, max 1100 |
 | Slam cancel | J during the rise → punch charge, keeps vx and vy |
@@ -53,7 +55,10 @@ the pointer · F1 debug · R respawn + reset enemies · Esc quit
 | Wall slam | impact ≥ 350 px/s: +40 damage, 0.5 s stun (wall within ~9 tiles at full charge) |
 | Slam shockwave | 25 damage, push 260 + lift 380, 1.5 s slow at 50 %, 96 px radius, 40 px high |
 | Hand Cannon | towards the pointer (any direction); 5 pellets × 6 dmg, ±8° cone, 192 px range, 4 shots, +1 per 0.65 s, 0.22 s between shots |
-| Health | 5 masks; one enemy hit = 30 points; 1.0 s i-frames; 0.2 s HURT knockback |
+| Health | 150 points shown as 5 masks of 30 (partly broken masks show); enemy hit = 30; 1.0 s i-frames; 0.2 s HURT knockback |
+| Power Block | hold up to 2.5 s, cooldown 4 s after; front = pointer side; front hits take 25 % + 160 px/s shove, 0.25 s grace; 35 % walk |
+| Empowered | 100 blocked damage (before the reduction) → 4 s or until the next punch; punch ×1.4 speed (1680), ×1.5 distance (480), hits all within 64 px of the target |
+| Heavy | 250 HP, 56x64, walk 45; winds up 0.8 s when within 110 px; smash 100 dmg, 96 px in front, 80 high; 1.0 s recover; knockback ×0.5; drops 6–9 |
 | Overhealth | +30 per enemy hit by punch/slam, max 150, drains 3/s after 1.5 s; absorbs a whole hit first |
 | Walker | 100 HP; patrol 70; notices at 260 px; 0.45 s telegraph; charge 430 for ≤ 1.2 s; 0.7 s recover; drops 3–5 |
 | Flyer | 60 HP; keeps 160 px to the side and 96 px above; 0.5 s aim; shot every 2 s at 220 px/s; drops 2–4 |
@@ -70,8 +75,11 @@ the pointer · F1 debug · R respawn + reset enemies · Esc quit
 | Highest feet without slam cancel (jump, air punch, punch cancel, slam at 45–90°) — 19,520 tries | 473 px = 14.8 tiles |
 | Highest feet with jump + slam straight up + slam cancel | 643 px = 20.1 tiles |
 | 17-tile ledge (544 px) | needs the slam cancel (249 working timings) |
+| Slam with momentum (low / 45°) | standing or running 16.0 / 14.7 tiles; right after a punch cancel (900) 19.5 / 19.4; out of a full slide (1100) 20.7 / 21.0 |
 | Full punch on a walker | 80 damage, 8-tick freeze, shake 0.16; +40 and 14 ticks / shake 0.71 when slammed into a wall |
 | Hand Cannon at max fire rate | runs empty after 0.9 s (refill is almost as fast as the fire interval) |
+| Blocked hits | walker contact 7.5, projectile 7.5, heavy smash 25; 4 blocked normal hits = 1 mask and Empowered |
+| Empowered punch | 1680 px/s, 480 px; hit a target + one 48 px away, not one 192 px away |
 
 ## Stage log
 
@@ -114,6 +122,20 @@ cracks, longer hit-stop and stronger shake; damage numbers in F1 only. A minimal
 `ui/hud.py` shows masks, the overhealth segment and currency. The play scene moved
 from main.py to `world/world.py` (the brief's loop uses world.update/draw).
 
+**Stage 4 — Power Block + Empowered Punch.** BLOCK state (hold L or right click)
+guarding the pointer's side: front hits take 25 % and a shove instead of HURT,
+hits from behind are normal. Blocked damage counts towards Empowered (100 → 4 s):
+the next punch is faster, longer and hits everything within 64 px of its target.
+Block also works as the slam cancel. Health moved to points behind the masks so
+blocked hits break part of a mask. New heavy enemy with an 0.8 s telegraphed
+100-damage smash (block it, dodge it, or get behind it during the wind-up). The
+HUD gained partly broken masks, three cooldown icons and the Empowered timer.
+Cues: see-through shield that flashes white on a block, absorb meter above the
+head, blue-violet glowing gauntlet with crackle sparks that flickers in its last
+second, blue-violet punch trail and burst rings on the group hit, heavy wind-up
+glow and danger zone on the floor. The enemy base class moved to
+`entities/enemy_base.py`.
+
 ## Decisions (made where the brief was open)
 
 - Rocket Punch works in the air (Sjef, Stage 1), so the "needs the cancel" gap is
@@ -151,6 +173,24 @@ from main.py to `world/world.py` (the brief's loop uses world.update/draw).
   out from JUMP_HEIGHT so the 120 Hz simulation hits it exactly, and normal jumps,
   coyote jumps, jumps while charging and the bhop slam are all identical.
   The Stage 1 "4-tile ledge" became a 3-tile ledge so a jump still reaches it.
+- The slam keeps momentum (Sjef, Stage 4): half of the speed above run speed carries
+  into the slam, so punch cancel → slam goes further than a plain slam. Only speed
+  above run speed counts, so normal slams keep their tuned distances.
+- A punch on the ground hugs it, up and down slopes (Sjef, Stage 4); once you are
+  off the ground (punched in the air, or the dash ran off a ledge) it flies straight.
+  Uphill used to stop at the top: the slope surface ends a few px below the flat
+  floor, and with gravity off during the dash the floor's edge counted as a wall.
+- Heavy smash = 100 points (Sjef, Stage 4): 3⅓ masks unblocked, so one blocked
+  smash alone makes you Empowered.
+- Health is 150 points behind 5 masks; a blocked 30-point hit costs a quarter mask.
+  Overhealth still absorbs a whole normal hit; a bigger hit eats the overhealth and
+  the rest hits the masks.
+- Block's "front" is the pointer's side (like the cannon and slam). Right mouse is
+  an extra block button next to left-click cannon. Block works in the air; jump
+  or J ends it (J goes straight into a punch charge).
+- Empowered is counted per block and refreshes if you absorb another 100. It is
+  used up by the next punch even if that punch misses.
+- Blocked hits give a short grace period but no hurt flicker; only real hits flicker.
 - Charging a punch during a slide keeps the slide going (same slide physics) until
   it runs out, you jump, or you release the punch (Sjef, Stage 3).
 - Because the high slam arc alone climbs ~9 tiles, the tall ledge was raised from
@@ -164,8 +204,9 @@ from main.py to `world/world.py` (the brief's loop uses world.update/draw).
 
 ## Known issues
 
-- `entities/enemies.py` is 369 lines; adding the heavy enemy in Stage 4 will push
-  it past 400, so it will probably be split then.
+- `entities/player.py` (401 lines) and `entities/abilities.py` (395) are at the
+  ~400 limit; the next feature on the player should move something out first
+  (for example health/hurt handling into combat/).
 - Enemy and pickup art are placeholder shapes until Stage 5.
 
 - The bhop slam can cross the 18-tile gap without a punch. That fits "momentum is

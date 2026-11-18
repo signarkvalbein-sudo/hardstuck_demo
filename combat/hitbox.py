@@ -38,6 +38,7 @@ class Hitbox:
     radial: bool = False
     overhealth: bool = True     # The Best Defense: ability hits give overhealth
     stops_attacker: bool = False  # the punch stops at the first enemy it hits
+    splash: float = 0.0         # empowered punch: also hits enemies this close to the target
 
 
 class HitMemory:
@@ -71,7 +72,8 @@ def player_hitboxes(player: Player) -> list[Hitbox]:
         damage = C.PUNCH_DAMAGE_MIN + (C.PUNCH_DAMAGE_MAX - C.PUNCH_DAMAGE_MIN) * frac
         speed = C.PUNCH_KNOCKBACK_MIN + (C.PUNCH_KNOCKBACK_MAX - C.PUNCH_KNOCKBACK_MIN) * frac
         boxes.append(Hitbox(rect, player.punch_attack, "punch", damage,
-                            (player.facing * speed, -C.PUNCH_KNOCKBACK_LIFT), stops_attacker=True))
+                            (player.facing * speed, -C.PUNCH_KNOCKBACK_LIFT), stops_attacker=True,
+                            splash=C.EMPOWER_SPLASH_RADIUS if player.punch_empowered else 0.0))
     if player.shockwave_timer.active:
         x, y = player.shockwave_at
         r = C.SLAM_SHOCKWAVE_RADIUS

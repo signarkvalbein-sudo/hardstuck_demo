@@ -64,6 +64,9 @@ class DebugOverlay:
             pygame.draw.rect(view, C.COLOR_WHITE, box.rect.move(-ox, -oy), 1)
         for enemy in world.enemies:                             # green: hurtbox, orange: contact
             pygame.draw.rect(view, C.COLOR_DEBUG_BOX, enemy.hurtbox.move(-ox, -oy), 1)
+            smash = getattr(enemy, "smash_rect", None)
+            if smash is not None:
+                pygame.draw.rect(view, C.COLOR_DANGER_HOT, smash.move(-ox, -oy), 2)
             if enemy.contact_active:
                 contact = enemy.hurtbox.inflate(-2 * C.CONTACT_SHRINK, -2 * C.CONTACT_SHRINK)
                 pygame.draw.rect(view, C.COLOR_DANGER, contact.move(-ox, -oy), 1)
@@ -97,8 +100,10 @@ class DebugOverlay:
             f"   jump buf {inp.jump_buffer.left:4.2f}   coyote {inp.coyote.left:4.2f}",
             f"slam cd {p.slam_cd.left:4.2f}"
             f"   land lag {p.slam_land_timer.left:4.2f}   aim {p.slam_aim}",
-            f"masks {h.masks}/{C.PLAYER_MASKS}   overhealth {h.overhealth:5.1f}"
+            f"hp {h.hp:5.1f} ({h.masks}/{C.PLAYER_MASKS} masks)   overhealth {h.overhealth:5.1f}"
             f"   decay in {h.decay_delay.left:4.2f}   invuln {h.invuln.left:4.2f}",
+            f"block {p.block_timer.left:4.2f}   block cd {p.block_cd.left:4.2f}"
+            f"   absorbed {p.absorbed:5.1f}/{C.EMPOWER_THRESHOLD:.0f}   empowered {p.empowered.left:4.2f}",
             f"cannon {p.cannon_shots}/{C.CANNON_SHOTS}   reload {p.cannon_reload.left:4.2f}"
             f"   enemies {len(world.enemies)}   currency {world.currency}",
             f"slope: {slope_text}",

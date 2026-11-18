@@ -12,29 +12,42 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import config as C
-from combat.hitbox import new_attack_id, player_hitboxes
+from combat.hitbox import Hitbox, new_attack_id, player_hitboxes
 from core.timers import Countdown
 from entities.states import State
 
 if TYPE_CHECKING:
-    from entities.enemies import Enemy
+    from entities.enemy_base import Enemy
     from world.world import World
 
 # The player can't be hurt by touching an enemy while attacking with these.
 CONTACT_IMMUNE = {State.PUNCH_FLIGHT, State.SLAM_FALL}
 
 
+MAX_HP = C.PLAYER_MASKS * C.MASK_HP
+
+
 @dataclass
 class Health:
-    """Masks plus overhealth. One enemy hit = MASK_HP points.
+    """Health in points behind the masks (MASK_HP per mask), plus overhealth.
 
-    Overhealth absorbs a hit before a mask is lost; if less than MASK_HP is
-    left, the remainder still absorbs that whole hit.
+    Overhealth is used up first. A normal hit (MASK_HP or less) is absorbed
+    completely by any overhealth that is left; a bigger hit (the heavy's smash)
+    eats the overhealth and the rest goes to the masks.
     """
-    masks: int = C.PLAYER_MASKS
+    hp: float = MAX_HP
     overhealth: float = 0.0
     decay_delay: Countdown = field(default_factory=Countdown)
     invuln: Countdown = field(default_factory=Countdown)
+
+    @property
+    def masks(self) -> int:
+        """Masks still (at least partly) there."""
+        return math.ceil(self.hp / C.MASK_HP - 1e-9)
+
+    @masks.setter
+    def masks(self, value: int) -> None:
+        self.hp = value * C.MASK_HP
 
     def update(self, dt: float) -> None:
         self.invuln.tick(dt)
@@ -46,17 +59,20 @@ class Health:
         self.overhealth = min(C.OVERHEALTH_MAX, self.overhealth + amount)
         self.decay_delay.start(C.OVERHEALTH_DECAY_DELAY)
 
-    def take_hit(self) -> bool:
-        """Apply one enemy hit. Returns True if overhealth absorbed it."""
-        self.invuln.start(C.INVULN_TIME)
+    def take_damage(self, damage: float) -> bool:
+        """Apply damage (after any block reduction). Returns True if overhealth took all of it."""
         if self.overhealth > 0:
-            self.overhealth = max(0.0, self.overhealth - C.MASK_HP)
-            return True
-        self.masks = max(0, self.masks - 1)
+            if damage <= C.MASK_HP:
+                self.overhealth = max(0.0, self.overhealth - damage)
+                return True
+            used = min(self.overhealth, damage)
+            self.overhealth -= used
+            damage -= used
+        self.hp = max(0.0, self.hp - damage)
         return False
 
     def refill(self) -> None:
-        self.masks = C.PLAYER_MASKS
+        self.hp = MAX_HP
         self.overhealth = 0.0
         self.invuln.clear()
 
@@ -104,9 +120,26 @@ def _player_attacks(world: World) -> None:
             hit_enemy(world, enemy, box.damage, kvx, kvy, contact, kvx and (1 if kvx > 0 else -1))
             if box.overhealth:
                 player.health.gain_overhealth(C.OVERHEALTH_PER_HIT)
+            if box.splash:
+                _splash(world, box, enemy, kvx, kvy)
             if box.stops_attacker:
                 player.punch_connected()
                 break
+
+
+def _splash(world: World, box: Hitbox, target: Enemy, kvx: float, kvy: float) -> None:
+    """Empowered punch: everything within EMPOWER_SPLASH_RADIUS of the target is hit too."""
+    area = target.hurtbox.inflate(2 * box.splash, 2 * box.splash)
+    cx, cy = target.center
+    world.particles.ring(cx, cy, 10, box.splash, 0.25, color=C.COLOR_EMPOWER)
+    world.particles.ring(cx, cy, 4, box.splash * 0.6, 0.18, color=C.COLOR_EMPOWER_HOT)
+    for other in world.enemies:
+        if other is target or other.dead or other.dying or not area.colliderect(other.hurtbox):
+            continue
+        if other.hit_memory.first_hit(box.attack_id):
+            hit_enemy(world, other, box.damage, kvx, kvy, other.center, 1 if kvx > 0 else -1, hitstop=0)
+            if box.overhealth:
+                world.player.health.gain_overhealth(C.OVERHEALTH_PER_HIT)
 
 
 def hit_enemy(world: World, enemy: Enemy, damage: float, kvx: float, kvy: float,
@@ -154,14 +187,20 @@ def _make_crack(x: float, y: float, direction: int) -> Crack:
 
 
 def _enemy_attacks(world: World) -> None:
+    """Heavy smashes, projectiles and body contact. Blocking is decided in Player.take_hit."""
     player = world.player
     if player.health.invuln.active:
         return
     body = player.hurtbox
+    for enemy in world.enemies:
+        smash = getattr(enemy, "smash_rect", None)
+        if smash is not None and not enemy.dead and smash.colliderect(body):
+            player.take_hit(enemy.body.cx, C.HEAVY_SMASH_DAMAGE)
+            return
     for proj in world.projectiles:
         if proj.alive and proj.rect.colliderect(body):
             proj.alive = False
-            player.take_hit(proj.x)
+            player.take_hit(proj.x, C.ENEMY_HIT_DAMAGE)
             return
     if player.state in CONTACT_IMMUNE:
         return
@@ -169,7 +208,7 @@ def _enemy_attacks(world: World) -> None:
         if enemy.dead or not enemy.contact_active:
             continue
         if enemy.hurtbox.inflate(-2 * C.CONTACT_SHRINK, -2 * C.CONTACT_SHRINK).colliderect(body):
-            player.take_hit(enemy.body.cx)
+            player.take_hit(enemy.body.cx, C.ENEMY_HIT_DAMAGE)
             return
 
 

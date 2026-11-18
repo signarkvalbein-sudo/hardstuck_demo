@@ -76,6 +76,7 @@ SLAM_RISE_GRAVITY = 4200.0   # stronger than normal gravity, so a slam cancel (n
 SLAM_FALL_GRAVITY = 6000.0   # after the apex it drives down hard...
 SLAM_FALL_SPEED = 1800.0     # ...up to this speed
 SLAM_FALL_VX_MULT = 0.75     # sideways speed kept after the apex (makes the end of the arc steeper)
+SLAM_MOMENTUM_KEEP = 0.5     # share of your speed above RUN_SPEED (in the slam's direction) added to the slam
 SLAM_COOLDOWN = 3.0          # starts when the slam starts
 SLAM_LAND_TIME = 0.18        # landing lag (skipped by the bhop slam)
 SLAM_SHOCKWAVE_RADIUS = 96.0
@@ -127,9 +128,26 @@ CANNON_PELLET_DAMAGE = 6.0
 CANNON_KNOCKBACK = 60.0
 CANNON_TRACER_TIME = 0.04    # tracers vanish within 2-3 frames
 
+# --- Power Block + Empowered Punch -----------------------------------------------
+BLOCK_MAX_TIME = 2.5         # hold L / right mouse up to this long
+BLOCK_COOLDOWN = 4.0         # starts when the block ends
+BLOCK_DAMAGE_MULT = 0.25     # damage taken from the front while blocking (-75 %)
+BLOCK_MOVE_MULT = 0.35       # walk speed while blocking
+BLOCK_PUSHBACK = 160.0       # shove from a blocked hit (instead of the HURT stun)
+BLOCK_PUSHBACK_TIME = 0.12
+BLOCK_INVULN = 0.25          # short grace after a blocked hit so one attack counts once
+EMPOWER_THRESHOLD = 100.0    # blocked damage (counted before the reduction) needed...
+EMPOWER_TIME = 4.0           # ...to be Empowered this long (or until the next punch)
+EMPOWER_SPEED_MULT = 1.4     # empowered punch: dash speed...
+EMPOWER_DISTANCE_MULT = 1.5  # ...and distance
+EMPOWER_SPLASH_RADIUS = 64.0 # also hits every enemy this close to the one it connects with
+EMPOWER_FLICKER_TIME = 1.0   # the gauntlet flickers during the last second
+EMPOWER_SPARK_EVERY = 6      # crackle sparks on the gauntlet every N steps
+
 # --- Player health ----------------------------------------------------------------
 PLAYER_MASKS = 5
-MASK_HP = 30.0               # one enemy hit = 30 points; overhealth absorbs hits in these units
+MASK_HP = 30.0               # health is in points: 30 per mask (a blocked hit breaks part of one)
+ENEMY_HIT_DAMAGE = 30.0      # contact and projectile hits = one mask
 OVERHEALTH_PER_HIT = 30.0    # The Best Defense: per enemy hit by punch or slam
 OVERHEALTH_MAX = 150.0
 OVERHEALTH_DECAY_DELAY = 1.5
@@ -162,6 +180,23 @@ FLYER_NOTICE = 420.0
 FLYER_AIM_TIME = 0.5         # eye glows this long before it fires
 FLYER_SHOT_COOLDOWN = 2.0
 FLYER_DROP = (2, 4)
+HEAVY_HP = 250.0
+HEAVY_SIZE = (56, 64)
+HEAVY_WALK_SPEED = 45.0
+HEAVY_NOTICE_X = 320.0       # walks towards you within this distance...
+HEAVY_NOTICE_Y = 120.0
+HEAVY_ATTACK_RANGE = 110.0   # ...and winds up the smash when you're this close
+HEAVY_WINDUP = 0.8           # arm raised, orange glow, danger zone on the floor
+HEAVY_SMASH_TIME = 0.12      # the smash hitbox is active this long
+HEAVY_SMASH_REACH = 96       # hits this far in front of its body...
+HEAVY_SMASH_HEIGHT = 80      # ...and this high above the floor
+HEAVY_SMASH_DAMAGE = 100.0   # 3 1/3 masks unblocked; one blocked smash = Empowered
+HEAVY_RECOVER = 1.0          # open to punishment after the smash
+HEAVY_ATTACK_COOLDOWN = 1.2
+HEAVY_KNOCKBACK_MULT = 0.5   # heavy: only a strong punch near a wall slams it
+HEAVY_DROP = (6, 9)
+SHAKE_HEAVY_SMASH = 0.5
+
 PROJECTILE_SPEED = 220.0     # slow, so it can be dodged
 PROJECTILE_RADIUS = 6
 PROJECTILE_LIFE = 4.0
@@ -244,6 +279,10 @@ COLOR_HUD_EMPTY = (54, 62, 104)
 COLOR_OVERHEALTH = (190, 245, 255)
 COLOR_DAMAGE_TEXT = (255, 255, 255)
 COLOR_DAMAGE_WALL = (255, 226, 120)
+COLOR_EMPOWER = (120, 105, 255)      # empowered gauntlet: blue-violet
+COLOR_EMPOWER_HOT = (205, 195, 255)
+COLOR_SHIELD = (200, 225, 255)       # Power Block shield (drawn see-through)
+COLOR_HUD_DIM = (110, 120, 160)
 COLOR_AIM = (235, 240, 255)          # crosshair, aim line, slam arrow (dimmed on cooldown)
 COLOR_AIM_DIM = (90, 100, 140)
 COLOR_DEBUG_TEXT = (230, 240, 255)
@@ -261,6 +300,7 @@ KEYS = {
     "punch": (pygame.K_j,),
     "slam": (pygame.K_k,),
     "cannon": (pygame.K_u,),
+    "block": (pygame.K_l,),
     "debug": (pygame.K_F1,),
     "reset": (pygame.K_r,),
     "quit": (pygame.K_ESCAPE,),
@@ -269,4 +309,5 @@ KEYS = {
 # Mouse buttons (1 = left, 2 = middle, 3 = right).
 MOUSE_BUTTONS = {
     "cannon": (1,),
+    "block": (3,),
 }
