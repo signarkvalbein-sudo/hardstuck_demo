@@ -121,6 +121,8 @@ class DebugOverlay:
             f"ghost {world.save.ghost.room + ' ' + str(world.save.ghost.currency) if world.save.ghost else '-'}"
             f"   bench {world.save.bench_room or '-'}   maps {world.save.maps}   visited {len(world.save.visited)}"
             f"   fade {world.fade.phase or '-'}",
+            f"meteor {p.meteor_meter:4.0f}/{C.METEOR_METER_MAX:.0f} (F5 fill)   zoom {world.zoom:4.2f}"
+            f"   target x {p.meteor_x:5.0f}   timer {p.meteor_timer.left:4.2f}" + self._boss_text(world),
             f"STATE  {p.state.name}",
             f"  cancels: {CANCELS[p.state]}",
             f"pos {b.x:7.1f} {b.y:6.1f}   tile {int(p.center[0] // C.TILE)},{int(p.center[1] // C.TILE)}",
@@ -143,6 +145,17 @@ class DebugOverlay:
             f"last tech: {p.last_tech}" + (f"  ({tech_age:.1f}s ago)" if p.last_tech != "-" else ""),
             f"history: {history}",
         ]
+
+    @staticmethod
+    def _boss_text(world: World) -> str:
+        arena = world.arena
+        if arena is None:
+            return ""
+        boss = arena.boss
+        if boss is None:
+            return f"   arena {arena.state}"
+        return (f"   arena {arena.state}   boss {boss.mode} ({boss.mode_timer.left:4.2f})"
+                f"   hp {boss.hp:5.0f}   phase {boss.phase}   next {boss.step % 4}")
 
     @staticmethod
     def _impact_lines(world: World) -> list[str]:

@@ -76,17 +76,31 @@ class Lighting:
         self.vignette = _make_vignette(C.VIGNETTE_STRENGTH, C.VIGNETTE_START)
         self.hurt_vignette = _make_vignette(C.HURT_VIGNETTE_STRENGTH, C.HURT_VIGNETTE_START)
         self.shafts = _make_shafts(palette, room_w, room_h, seed)
+        self._fitted: dict = {}
 
     # --- drawing, in the order world.draw calls them ------------------------------------
+    def _fit(self, picture: pygame.Surface, view: pygame.Surface) -> pygame.Surface:
+        """A full-screen picture scaled to the view (bigger while the camera is zoomed out)."""
+        size = view.get_size()
+        if picture.get_size() == size:
+            return picture
+        key = (id(picture), size)
+        if key not in self._fitted:
+            if len(self._fitted) > 6:
+                self._fitted.clear()
+            self._fitted[key] = pygame.transform.smoothscale(picture, size)
+        return self._fitted[key]
+
     def draw_fog(self, view: pygame.Surface) -> None:
-        view.blit(self.fog, (0, 0))
+        view.blit(self._fit(self.fog, view), (0, 0))
 
     def draw_shafts(self, view: pygame.Surface, ox: int, oy: int) -> None:
         sx, sy = ox * C.DEPTH_SHAFTS, oy * C.DEPTH_SHAFTS
+        vw, vh = view.get_size()
         for shaft in self.shafts:
             x, y = shaft.x - sx, shaft.y - sy
             w, h = shaft.surface.get_size()
-            if x < C.VIEW_W and x + w > 0 and y < C.VIEW_H and y + h > 0:
+            if x < vw and x + w > 0 and y < vh and y + h > 0:
                 view.blit(shaft.surface, (x, y), special_flags=pygame.BLEND_RGB_ADD)
 
     def draw_hurt(self, view: pygame.Surface, amount: float) -> None:
@@ -97,13 +111,14 @@ class Lighting:
             view.blit(self.hurt_vignette, (0, 0))
 
     def draw_glows(self, view: pygame.Surface, glows: list[Glow], ox: int, oy: int) -> None:
+        vw, vh = view.get_size()
         for g in glows:
             x, y = g.x - ox - g.radius, g.y - oy - g.radius
-            if x < C.VIEW_W and x + 2 * g.radius > 0 and y < C.VIEW_H and y + 2 * g.radius > 0:
+            if x < vw and x + 2 * g.radius > 0 and y < vh and y + 2 * g.radius > 0:
                 view.blit(make_glow(g.radius, g.color), (x, y), special_flags=pygame.BLEND_RGB_ADD)
 
     def draw_vignette(self, view: pygame.Surface) -> None:
-        view.blit(self.vignette, (0, 0))
+        view.blit(self._fit(self.vignette, view), (0, 0))
 
     def lamp_glow(self, x: float, y: float, time: float, seed: float) -> Glow:
         """A lamp's glow, with a slow, small flicker so the light feels alive."""

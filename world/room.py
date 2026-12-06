@@ -25,6 +25,7 @@ Grid legend:
     P  player start (new game)          S  safe spot (respawn after falling into a pit)
     =  bench    v  vendor    !  ability altar    $  currency cache (punch or slam it)
     w  walker   b  flyer (hovers where placed)   h  heavy
+    B  the boss (its arena)             G  arena gate: open, shuts while the boss fight runs
 Spawn and prop letters sit in the air tile right above the floor they stand on.
 A slope tile needs a solid tile under it.
 """
@@ -156,12 +157,19 @@ class Room:
         self.start: Spawn | None = None
         self.enemy_spawns: list[tuple[str, float, float]] = []   # (letter, tile-centre x, tile-bottom y)
         self.props: list[Prop] = []
+        self.gates: list[tuple[int, int]] = []
+        self.gates_locked = False
+        self.boss_spawn: tuple[float, float] | None = None   # (tile-centre x, floor y)
         caches = 0
         for r, row in enumerate(rows):
             for c, ch in enumerate(row):
                 floor_x, floor_y = (c + 0.5) * C.TILE, (r + 1) * C.TILE
                 if ch in ENEMY_LETTERS:
                     self.enemy_spawns.append((ch, floor_x, floor_y))
+                elif ch == "G":
+                    self.gates.append((c, r))
+                elif ch == "B":
+                    self.boss_spawn = (floor_x, floor_y)
                 elif ch in "PS":
                     spawn = Spawn(c * C.TILE + (C.TILE - C.PLAYER_W) / 2, floor_y - C.PLAYER_H)
                     self.spawns.append(spawn)
@@ -202,6 +210,12 @@ class Room:
         wall.broken = True
         for c, r in wall.tiles:
             self._solid[r][c] = False
+
+    def set_gates(self, locked: bool) -> None:
+        """Shut (or open) the arena gate."""
+        self.gates_locked = locked
+        for c, r in self.gates:
+            self._solid[r][c] = locked
 
     # --- collision -------------------------------------------------------------------
     def is_solid(self, col: int, row: int) -> bool:

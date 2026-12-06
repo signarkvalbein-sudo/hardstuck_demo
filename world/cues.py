@@ -9,7 +9,8 @@ import random
 from typing import TYPE_CHECKING
 
 import config as C
-from combat.damage import fire_cannon, wall_slam
+from combat.damage import fire_cannon, make_crack, wall_slam
+from combat.meteor_hits import meteor_blast
 from combat.quake import QuakeWave, floor_at
 from entities.enemies import Enemy, EnemyEvent, Pickup, Projectile
 from entities.ghost import Ghost
@@ -40,6 +41,29 @@ def on_enemy_event(world: World, enemy: Enemy, e: EnemyEvent) -> None:
     elif e.kind == "shoot":
         world.projectiles.append(Projectile(e.x, e.y, *e.velocity))
         fx.ring(e.x, e.y, 3, 10, 0.1, color=C.COLOR_DANGER)
+    elif e.kind == "boss_smash":
+        fx.shockwave(e.x, e.y)
+        fx.dust(e.x, e.y, 16, e.direction)
+        fx.rocks(e.x, e.y, 14)
+        world.camera.add_shake(0.6)
+    elif e.kind == "boss_quake":
+        for x in range(round(enemy.left) + 40, round(enemy.right), 120):
+            fx.rocks(x, enemy.floor_y, 3)
+            fx.dust(x, enemy.floor_y, 3)
+        world.camera.add_shake(0.8)
+    elif e.kind == "boss_charge":
+        fx.dust(e.x, e.y, 10, -e.direction)
+    elif e.kind == "boss_wall":
+        fx.rocks(e.x, e.y, 14)
+        fx.dust(e.x, e.y + 30, 12, -e.direction)
+        fx.ring(e.x, e.y, 10, 80, 0.3)
+        world.cracks.append(make_crack(e.x, e.y, e.direction))
+        world.camera.add_shake(0.75)
+        world.hitstop.freeze(C.HITSTOP_WALL_SLAM)
+    elif e.kind == "boss_roar":
+        fx.ring(e.x, e.y - 20, 20, 160, 0.5, color=C.COLOR_DANGER)
+        fx.ring(e.x, e.y - 20, 10, 100, 0.35, color=C.COLOR_DANGER_HOT)
+        world.camera.add_shake(0.7)
     elif e.kind == "heavy_smash":
         fx.shockwave(e.x, e.y)
         fx.dust(e.x, e.y, 12, e.direction)
@@ -106,6 +130,12 @@ def on_player_event(world: World, e: PlayerEvent) -> None:
         world.camera.add_shake(0.25)
     elif e.kind == "empower_spark":
         fx.sparks(e.x, e.y, 1, random.choice((-1, 1)), color=C.COLOR_EMPOWER_HOT)
+    elif e.kind == "meteor_rise":
+        fx.ring(e.x, e.y, 10, 60, 0.3, color=C.COLOR_METEOR)
+        fx.dust(e.x, e.y, 16)
+        world.camera.add_shake(0.3)
+    elif e.kind == "meteor_land":
+        meteor_blast(world, e.x, e.y)
     elif e.kind == "hurt":
         fx.sparks(e.x, e.y, 10, -e.direction)
         fx.ink(e.x, e.y, 6, -e.direction)

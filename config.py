@@ -497,6 +497,79 @@ MENU_BG_ALPHA = 215
 MENU_FONT = "georgia,palatinolinotype,timesnewroman,serif"
 MAP_PLAYER_BLINK = 3.0       # blinks per second
 
+# --- Meteor Strike (Stage 7) ---------------------------------------------------------
+METEOR_METER_MAX = 600.0     # damage you must deal to fill the meter (Q when full)
+METEOR_RISE_SPEED = 1500.0   # leap straight up and out of sight...
+METEOR_RISE_TIME = 0.3
+METEOR_AIM_TIME = 2.0        # ...then steer the target circle with A/D for up to 2 s...
+METEOR_AIM_SPEED = 620.0
+METEOR_FALL_SPEED = 2600.0   # ...and crash down (Q, J or Space drops early)
+METEOR_DROP_HEIGHT = 9       # tiles above the target you fall from (less under a ceiling)
+METEOR_RADIUS = 160.0        # ~5 tiles
+METEOR_DAMAGE_CENTER = 150.0 # damage falls off from the centre...
+METEOR_DAMAGE_EDGE = 50.0    # ...to the edge
+METEOR_KNOCKBACK = 700.0     # outwards, plus lift
+METEOR_LIFT = 480.0
+METEOR_OVERHEALTH = 60.0     # The Best Defense: more per enemy than a normal hit
+METEOR_LAND_TIME = 0.3       # landing lag
+METEOR_HITSTOP = 22          # the longest freeze and the biggest shake in the game
+METEOR_SHAKE = 1.0
+METEOR_FLASH_TIME = 0.14     # one soft white flash on landing (photosensitivity: one flash only)
+METEOR_FLASH_ALPHA = 110
+METEOR_ZOOM = 0.86           # the camera zooms out to this while aiming...
+METEOR_ZOOM_RATE = 9.0       # ...this fast (1/s)
+METEOR_AIM_DARKEN = 80       # and the screen darkens (alpha)
+COLOR_METEOR = (255, 150, 40)        # orange (never saturated red: photosensitivity)
+COLOR_METEOR_HOT = (255, 225, 170)
+
+# --- The first boss: the Bellwarden (Stage 7) --------------------------------------------
+BOSS_ID = "bellwarden"
+BOSS_NAME = "The Bellwarden"
+BOSS_TITLE = "keeper of the sealed throne"
+BOSS_HP = 1400.0
+BOSS_SIZE = (80, 100)
+BOSS_WALK_SPEED = (140.0, 175.0)         # (phase 1, phase 2)
+BOSS_WALK_TIME = 5.0                     # walks towards you this long before the smash; charges if it can't reach you
+BOSS_IDLE_TIME = (0.9, 0.55)             # pause between attacks
+BOSS_INTRO_TIME = 2.6                    # gates shut, name shown, you can't move
+BOSS_TRIGGER_COLS = 7                    # walk this many tiles into the arena to start the fight
+BOSS_ROAR_TIME = 1.4                     # phase 2 starts at 50 % HP with a roar (invulnerable)
+BOSS_PHASE2_AT = 0.5
+BOSS_CONTACT_DAMAGE = 30.0
+BOSS_KNOCKBACK_MULT = 0.0                # can't be pushed... unless staggered:
+BOSS_STAGGER_KNOCKBACK_MULT = 0.9
+# 1. Bell Smash (block it): hammer raised, then a big hit in front.
+BOSS_SMASH_RANGE = 210.0                 # starts the smash when you're this close in front
+BOSS_SMASH_WINDUP = (0.95, 0.75)
+BOSS_SMASH_TIME = 0.15
+BOSS_SMASH_REACH = 230
+BOSS_SMASH_HEIGHT = 130
+BOSS_SMASH_DAMAGE = 60.0                 # two masks; blocked: 25 % and 60 towards Empowered
+BOSS_SMASH_RECOVER = 0.8
+BOSS_WAVE_SPEED = 600.0                  # phase 2: the smash also sends a floor wave (jump it)
+BOSS_WAVE_DISTANCE = 560.0
+BOSS_WAVE_SIZE = (30, 40)
+BOSS_WAVE_DAMAGE = 30.0
+# 2. Bell Quake (dodge with the slam): the whole floor erupts; the high ledges are safe.
+BOSS_QUAKE_WINDUP = (1.2, 1.0)
+BOSS_QUAKE_TIME = 0.9
+BOSS_QUAKE_HEIGHT = 48                   # px above the arena floor that hurts
+BOSS_QUAKE_DAMAGE = 30.0
+BOSS_QUAKE_RECOVER = 1.1
+# 3. Charge (leaves it open to a wall slam): runs into the wall and staggers.
+BOSS_CHARGE_WINDUP = (0.8, 0.65)
+BOSS_CHARGE_SPEED = (650.0, 800.0)
+BOSS_CHARGE_BOUNCE = 260.0
+BOSS_STAGGER_TIME = (2.4, 2.0)           # punch it back into the wall now
+BOSS_CHARGE_DUCK = 26                    # the charge is low: its hurtbox is this much shorter (jump it)
+BOSS_DROP = (60, 60)
+COLOR_BOSS_CLOAK = (26, 22, 34)
+COLOR_BOSS_ARMOR = (70, 66, 86)
+COLOR_BOSS_BELL = (150, 128, 96)
+COLOR_BOSS_BAR = (230, 226, 214)
+COLOR_BOSS_BAR_LOSS = (180, 60, 40)
+COLOR_GATE = (40, 38, 50)
+
 # --- Key bindings (each action can have several keys) --------------------------
 KEYS = {
     "left": (pygame.K_a,),
@@ -510,6 +583,8 @@ KEYS = {
     "debug_empower": (pygame.K_F2,),     # test mode: stay Empowered, no punch cooldown (see F1)
     "debug_unlock": (pygame.K_F3,),      # test aid: unlock every ability
     "debug_test_room": (pygame.K_F4,),   # test aid: go to the Stage 1-5 test room and back
+    "debug_meter": (pygame.K_F5,),       # test aid: fill the Meteor Strike meter
+    "meteor": (pygame.K_q,),
     "reset": (pygame.K_r,),
     "quit": (pygame.K_ESCAPE,),          # closes a menu first; saves and quits otherwise
     "interact": (pygame.K_w, pygame.K_e, pygame.K_UP),   # rest at a bench, talk, take an altar

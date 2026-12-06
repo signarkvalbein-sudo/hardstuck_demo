@@ -11,7 +11,7 @@ import pygame
 
 import config as C
 from combat.damage import Crack, DamageNumber, Pellet, resolve_combat
-from combat.impact_frames import ImpactDirector, ImpactEvent, ImpactSequence, Layers, build_sequence
+from combat.impact_frames import ImpactDirector, ImpactSequence
 from combat.quake import QuakeWave
 from core.camera import Camera
 from core.input import Input
@@ -19,25 +19,30 @@ from core.timers import Countdown, HitStop
 from entities.enemies import Enemy, Pickup, Projectile
 from entities.ghost import Ghost
 from entities.player import Player
-from entities.states import State
+from entities.states import METEOR_STATES, State
 from render.art import draw_player, player_glows, prepare_player_sprites
+from render.art_boss import prepare_boss_sprites
 from render.art_enemies import (draw_crack, draw_enemy, draw_pickup, draw_projectile, enemy_glows,
                                  prepare_enemy_sprites, projectile_glow)
 from render.effects import draw_pellet, draw_quake, prepare_effect_sprites, quake_glow
 from render.impact_draw import draw_return_bloom
+from render.meteor_draw import draw_flash, draw_meteor_aim
 from render.particles import ParticlePool
-from render.props import draw_prop, draw_walls, prop_glows
+from render.props import draw_gates, draw_prop, draw_walls, prop_glows
 from ui.hud import Hud, draw_aim
+from ui.boss_bar import BossBar
 from ui.map_screen import MapScreen
 from ui.menus import Banner, ShopMenu, draw_prompt, prepare_fonts
 from world.atlas import Atlas
 from world.cues import on_enemy_event, on_player_event
 from world.props import hit_caches, interact, nearby_prop, prompt_for
 from world.save import SaveData
+from world.arena import Arena
+from world.impact_hooks import ImpactMixin
 from world.travel import Fade, TravelMixin, new_scene_cache
 
 
-class World(TravelMixin):
+class World(TravelMixin, ImpactMixin):
     def __init__(self, inp: Input, save: SaveData | None = None) -> None:
         self.input = inp
         self.save = save or SaveData()
@@ -45,6 +50,7 @@ class World(TravelMixin):
         prepare_player_sprites()
         prepare_enemy_sprites()
         prepare_effect_sprites()
+        prepare_boss_sprites()
         prepare_fonts()
         self.player = Player(0, 0)
         self.player.abilities = set(self.save.abilities)
@@ -69,12 +75,18 @@ class World(TravelMixin):
         self.ticks = 0                       # every fixed step, frozen or not (impact fatigue clock)
         self.debug_empower = False           # F2 test aid: the player stays Empowered
         self.fade = Fade()
+        self.screen_flash = Countdown()      # Meteor Strike landing
+        self.zoom = 1.0                      # < 1: the camera shows more (Meteor Strike aim)
+        self._zoom_surf: pygame.Surface | None = None
         self.banner: Banner | None = None
         self.area_title: Banner | None = None
         self.overlay: ShopMenu | MapScreen | None = None   # a menu that pauses the world
         self.safe_spot: tuple[float, float] | None = None
         self.return_to: tuple[str, float, float] | None = None   # where F4 brings you back
         self._scenes = new_scene_cache()
+        self.arena: Arena | None = None
+        self.boss_bar = BossBar()
+        self._still_input = Input()          # what the player "presses" during a cutscene
         self.room = None
         room_id = self.save.room if self.save.room in self.atlas.infos else C.START_ROOM
         self._load_room(room_id)
@@ -153,38 +165,6 @@ class World(TravelMixin):
                 self.impact.return_started = True
                 self.camera.add_shake(C.IMPACT["shake"][self.impact.tier])
 
-    def start_impact(self, event: ImpactEvent) -> None:
-        """Ask the director for a tier, capture the frame in layers and start the sequence."""
-        plan = self.impact_director.plan(event, self.ticks, self.impact)
-        if plan is None:
-            return
-        self.impact = self.last_impact = build_sequence(event, self._capture_layers(), *plan)
-        self.player.impact_cancel.start(C.IMPACT["cancel_window"])
-
-    def _world_time_scale(self) -> float:
-        """Advance the return beat; the world (not the player) runs this much slower."""
-        seq = self.impact
-        if seq is None or not seq.in_return:
-            return 1.0
-        scale = seq.time_scale()
-        seq.tick()
-        if seq.done:
-            self.impact = None
-        return scale
-
-    def _capture_layers(self) -> Layers:
-        ox, oy = self.camera.offset
-        scene = pygame.Surface((C.VIEW_W, C.VIEW_H)).convert()
-        self._draw_scene(scene, ox, oy)
-        actors = pygame.Surface((C.VIEW_W, C.VIEW_H), pygame.SRCALPHA)
-        for enemy in self.enemies:
-            draw_enemy(actors, enemy, ox, oy)
-        draw_player(actors, self.player, ox, oy)
-        terrain = pygame.Surface((C.VIEW_W, C.VIEW_H), pygame.SRCALPHA)
-        self.layers.draw_play(terrain, ox, oy)
-        draw_walls(terrain, self.room, self.palette, ox, oy)
-        return Layers(scene, actors, terrain)
-
     # --- update ------------------------------------------------------------------------
     def update(self, dt: float) -> None:
         """One fixed step. `dt` moves the player; `wdt` (slower during an impact's return
@@ -193,7 +173,10 @@ class World(TravelMixin):
         self.fade.tick(dt)                  # the fade-in runs while you play
         wdt = dt * self._world_time_scale()
         p = self.player
-        if self.input.pressed("reset"):
+        if self.arena is not None:
+            self.arena.update(self, dt)
+        inp = self._still_input if self.arena is not None and self.arena.cutscene else self.input
+        if inp.pressed("reset"):
             self.return_to_safe_spot()
         prop = nearby_prop(self)
         if prop is not None and self.input.pressed("interact") and p.state in (State.IDLE, State.RUN):
@@ -204,7 +187,7 @@ class World(TravelMixin):
             p.punch_cd.clear()
         mx, my = self.input.mouse_view
         p.aim = (mx + self.camera.x, my + self.camera.y)   # pointer in world coordinates
-        p.update(dt, self.input, self.room)
+        p.update(dt, inp, self.room)
         self._handle_player_events()
 
         for enemy in self.enemies:
@@ -236,12 +219,18 @@ class World(TravelMixin):
             self.particles.streak(back, p.body.y + random.uniform(8, p.body.h - 8),
                                   p.facing, random.uniform(24, 60))
         self.update_safe_spot()
+        meteor = p.state in METEOR_STATES
         if p.health.masks <= 0:
             self.die()
-        elif not self.fade.phase:
+        elif not self.fade.phase and not meteor:
             self.check_exits()
 
         cx, cy = p.center
+        if p.state in (State.METEOR_RISE, State.METEOR_AIM):    # the camera watches the target
+            cx, cy = p.meteor_x, p.meteor_floor - p.body.h / 2
+        aiming = p.state in (State.METEOR_RISE, State.METEOR_AIM)
+        self.zoom += ((C.METEOR_ZOOM if aiming else 1.0) - self.zoom) * min(1.0, C.METEOR_ZOOM_RATE * dt)
+        self.screen_flash.tick(dt)
         self.camera.update(dt, cx, cy, p.facing, self.room.pixel_w, self.room.pixel_h)
         self.particles.update(wdt)
         self.motes.update(wdt)
@@ -295,7 +284,19 @@ class World(TravelMixin):
                 view.blit(beat.image, (0, 0))
                 return
         ox, oy = self.camera.offset
-        self._draw_scene(view, ox, oy)
+        z = round(self.zoom, 2)
+        if z < 0.995:                       # zoomed out: draw a bigger picture, then shrink it
+            size = (round(C.VIEW_W / z), round(C.VIEW_H / z))
+            if self._zoom_surf is None or self._zoom_surf.get_size() != size:
+                self._zoom_surf = pygame.Surface(size).convert()
+            zx, zy = self._zoomed_offset(size)
+            self._draw_scene(self._zoom_surf, zx, zy)
+            draw_meteor_aim(self._zoom_surf, self.player, zx, zy, self.time)
+            pygame.transform.smoothscale(self._zoom_surf, (C.VIEW_W, C.VIEW_H), view)
+        else:
+            self._draw_scene(view, ox, oy)
+            draw_meteor_aim(view, self.player, ox, oy, self.time)
+        draw_flash(view, self.screen_flash.left)
         if seq is not None and seq.in_return:
             draw_return_bloom(view, seq.event, seq.tier, seq.return_progress, (ox, oy))
         prop = nearby_prop(self)
@@ -304,6 +305,8 @@ class World(TravelMixin):
             draw_prompt(view, prompt_for(self, prop), prop.x - ox, top - oy - 16)
         draw_aim(view, self.player, self.room, self.input.mouse_view, ox, oy)
         self.hud.draw(view, self.player, self.currency)
+        if self.arena is not None and self.arena.show_bar:
+            self.boss_bar.draw(view, self.arena.boss, 1.0 / C.FPS_CAP)
         for banner in (self.area_title, self.banner):
             if banner is not None:
                 banner.draw(view)
@@ -314,6 +317,16 @@ class World(TravelMixin):
         if self.overlay is not None:
             self.overlay.draw(view)
 
+    def _zoomed_offset(self, size: tuple[int, int]) -> tuple[int, int]:
+        """Top-left of the bigger zoomed-out view: same centre as the camera, kept in the room."""
+        offset = []
+        for cam, view, big, room in ((self.camera.x, C.VIEW_W, size[0], self.room.pixel_w),
+                                     (self.camera.y, C.VIEW_H, size[1], self.room.pixel_h)):
+            o = cam + view / 2 - big / 2
+            o = (room - big) / 2 if room <= big else min(max(o, 0.0), room - big)
+            offset.append(round(o))
+        return offset[0], offset[1]
+
     def _draw_scene(self, view: pygame.Surface, ox: int, oy: int) -> None:
         """Back to front: far bands, fog and light shafts, the play layer and everything
         on it, the hurt vignette, glows and sparks (added on top), foreground, vignette."""
@@ -323,6 +336,7 @@ class World(TravelMixin):
         self.lighting.draw_shafts(view, ox, oy)
         self.layers.draw_play(view, ox, oy)
         draw_walls(view, self.room, self.palette, ox, oy)
+        draw_gates(view, self.room, ox, oy)
         for prop in self.room.props:
             draw_prop(view, prop, self.room, ox, oy)
         for crack in self.cracks:

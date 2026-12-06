@@ -61,10 +61,11 @@ class RoomLayers:
 
     def draw_front(self, view: pygame.Surface, ox: int, oy: int) -> None:
         fx, fy = ox * C.DEPTH_FG, oy * C.DEPTH_FG
+        vw, vh = view.get_size()
         for piece in self.fg:
             x, y = piece.x - fx, piece.y - fy
             w, h = piece.surface.get_size()
-            if x < C.VIEW_W and x + w > 0 and y < C.VIEW_H and y + h > 0:
+            if x < vw and x + w > 0 and y < vh and y + h > 0:
                 view.blit(piece.surface, (x, y))
 
 

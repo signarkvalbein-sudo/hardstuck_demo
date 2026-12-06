@@ -58,6 +58,9 @@ R back to the last safe ground · Esc closes a menu, otherwise saves and quits
 | Punch damage / knockback | 30–80 / 500–1100 px/s by charge, +180 lift; stops at the first enemy |
 | Knockback drag | 1800 px/s² → a full punch pushes ~10 tiles |
 | Wall slam | impact ≥ 350 px/s: +40 damage, 0.5 s stun (wall within ~9 tiles at full charge) |
+| Meteor Strike (Q) | meter fills from damage dealt; rise (no collision) → aim (hidden, A/D steers the target, camera zooms out to 0.87) → fall; blast 150 → 50 damage over 160 px, overhealth +60, quake waves both ways |
+| Bellwarden (boss) | 1400 HP, phase 2 at 50 % (invulnerable roar); order smash, charge, smash, quake; walk 140/175 px/s up to 5 s, then it charges instead |
+| Boss attacks | smash 60 (block = 25 %), quake 30 unblockable (stand on a ledge), charge (hurtbox 26 px lower; jump it) → wall → 2.4/2.0 s stagger; phase 2 smash sends a floor wave |
 | Slam shockwave | 25 damage, push 260 + lift 380, 1.5 s slow at 50 %, 96 px radius, 40 px high |
 | Impact frames (IF-2) | Empowered punch hit only. Score = damage/100 (+40 if a wall slam is coming) +0.5 per extra target +1 wall slam +1 kill; tier 1 < 1.5 ≤ tier 2 < 3.0 ≤ tier 3; one tier lower if the last sequence started < 1.0 s ago (tier 0) |
 | Impact recipes (ticks) | tier 0: dark 4, sil 8, return 16 (233 ms) · tier 1: dark 6, sil 10, neg 6, return 22 (367 ms) · tier 2: + tint 10, return 26 (483 ms) · tier 3: dark, sil, neg, ink 10, tint 10, return 30 (600 ms) |
@@ -226,6 +229,22 @@ your shade. Background chains, vines and light shafts are spread over tall rooms
 every room has its own decoration seed. The old test room lives on as `world/rooms/test.txt`
 (F4). The rooms were generated once by a script and are plain text now: edit them by hand.
 
+**Stage 7 — Meteor Strike and the boss** (built 2026-12-06 on the Windows desktop while the
+user was away, not yet accepted). `entities/meteor.py` has the three meteor states
+(METEOR_RISE / AIM / FALL) as a player mixin; `combat/meteor_hits.py` the blast;
+`render/meteor_draw.py` the aim overlay (darkened world, target ring, timer arc) and the
+landing flash. The zoom-out renders the scene to a bigger surface and smooth-scales it down
+(`world/impact_hooks.py` holds the impact-frame glue moved out of world.py). The boss is
+`entities/boss.py` (an Enemy with its own `mode` state machine), drawn by
+`render/art_boss.py` (one pose builder, telegraphs: danger zone, floor glow, charge
+arrows, waves). `world/arena.py` runs the fight: walk past column 7 and the gate (G tiles)
+shuts, a 2.6 s intro holds you still, the boss bar (`ui/boss_bar.py`) shows, and when it
+falls the gate opens and the win is saved (`save.bosses`). Dying resets the fight. The
+arena is `world/rooms/a1_throne.txt`, reached through the attic (Lantern Crossing). Scripted checks:
+every attack and its answer, phase 2, defeat and save (20/20); both ledges reachable with a
+plain slam from 5–8 tiles away at 66–90° aim. Dying with a shade still out now loses that
+shade for good (as in the reference game).
+
 ## Decisions (made where the brief was open)
 
 - Rocket Punch works in the air (Sjef, Stage 1), so the "needs the cancel" gap is
@@ -354,6 +373,9 @@ every room has its own decoration seed. The old test room lives on as `world/roo
 - Stage 6: R takes you back to the last firm ground (no damage); it used to reset the room.
 - Stage 6: rooms change with a short fade, like the reference game, instead of a
   scrolling camera between rooms.
+- Stage 7: Meteor Strike needs only a full meter (no altar). The boss is original (the
+  Bellwarden); the high ledges are the answer to the quake, and a blocked smash still takes
+  25 %, so a no-damage run means backing off from the smash.
 - The HUD (masks, overhealth, currency) started in Stage 3 because the overhealth
   test needs it; Stage 4 adds cooldown icons and the empowered timer.
 
@@ -374,4 +396,5 @@ every room has its own decoration seed. The old test room lives on as `world/roo
 - The landing snap and slope following were tuned for slopes on top of solid
   ground; a slope with air under it (an overhang) is not supported.
 - On Mac keyboards F1 may need Fn+F1.
+- The boss arena has no spawn marker; the fuzz test drops you in at a fixed spot.
 - No sound yet (the full-charge "click" comes with the sound hooks in Stage 8).

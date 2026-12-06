@@ -77,7 +77,8 @@ def _pose_name(player: Player) -> str:
     return {
         State.PUNCH_FLIGHT: "dash", State.PUNCH_END: "punch_end", State.SLAM_RISE: "slam_rise",
         State.SLAM_FALL: "slam_fall", State.SLAM_LAND: "land", State.SLIDE: "slide",
-        State.BLOCK: "block", State.HURT: "hurt",
+        State.BLOCK: "block", State.HURT: "hurt", State.METEOR_RISE: "slam_rise",
+        State.METEOR_AIM: "slam_fall", State.METEOR_FALL: "slam_fall",
     }.get(s, f"idle{(frame // 5) % 2}")
 
 
@@ -221,6 +222,8 @@ def _to_screen(rect: pygame.Rect, facing: int, sx: float, sy: float, pt: tuple[f
 
 
 def draw_player(surface: pygame.Surface, player: Player, ox: int, oy: int) -> None:
+    if player.state is State.METEOR_AIM:
+        return                              # out of sight: only the target circle shows
     name, pose, rect, sx, sy = _layout(player)
     f = player.facing
     size = (round(W * sx), round(H * sy))
@@ -264,6 +267,8 @@ def _draw_afterimages(surface: pygame.Surface, player: Player, name: str, ox: in
 
 def player_glows(player: Player) -> list[Glow]:
     """Lights the player adds: the gauntlet glow (grows while charging) and the shield."""
+    if player.state is State.METEOR_AIM:
+        return []
     name, pose, rect, sx, sy = _layout(player)
     gx, gy = _to_screen(rect, player.facing, sx, sy, pose.fist, 0, 0)
     if _empowered_visible(player):
@@ -273,6 +278,8 @@ def player_glows(player: Player) -> list[Glow]:
         radius = round(C.GAUNTLET_GLOW_RADIUS + (C.GAUNTLET_GLOW_CHARGED - C.GAUNTLET_GLOW_RADIUS) * frac)
         k = round((C.GAUNTLET_GLOW_STRENGTH * (1 + frac)) * 8) / 8
         glows = [Glow(gx, gy, radius // 2 * 2, scale(C.COLOR_GAUNTLET, k))]
+    if player.state in (State.METEOR_RISE, State.METEOR_FALL):
+        glows.append(Glow(rect.centerx, rect.centery, 70, scale(C.COLOR_METEOR, 0.7)))
     if player.state is State.BLOCK:
         glows.append(Glow(rect.centerx + player.facing * (rect.w // 2 + 10), rect.centery, 40,
                           scale(C.COLOR_SHIELD, 0.5 if player.block_flash.active else 0.2)))

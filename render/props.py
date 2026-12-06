@@ -135,3 +135,15 @@ def draw_walls(view: pygame.Surface, room: Room, pal: Palette, ox: int, oy: int)
         if not wall.broken:
             pic = cached(("wall", room.id, wall.index, pal.solid), lambda: _wall_picture(wall, pal))
             view.blit(pic, (wall.rect.x - ox, wall.rect.y - oy))
+
+
+def draw_gates(view: pygame.Surface, room: Room, ox: int, oy: int) -> None:
+    """The arena gate: iron bars, only while it is shut."""
+    if not room.gates_locked:
+        return
+    for c, r in room.gates:
+        x, y = c * C.TILE - ox, r * C.TILE - oy
+        pygame.draw.rect(view, C.COLOR_INK, (x + 2, y, C.TILE - 4, C.TILE))
+        for bx in range(x + 6, x + C.TILE - 4, 8):
+            pygame.draw.rect(view, C.COLOR_GATE, (bx, y, 4, C.TILE))
+        pygame.draw.rect(view, C.COLOR_GATE, (x + 2, y + C.TILE // 2 - 2, C.TILE - 4, 4))

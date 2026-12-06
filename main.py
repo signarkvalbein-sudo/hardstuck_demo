@@ -87,6 +87,8 @@ def main() -> None:
                 world.debug_empower = not world.debug_empower
             if "debug_unlock" in pressed:
                 world.unlock_all()
+            if "debug_meter" in pressed:
+                world.player.meteor_meter = C.METEOR_METER_MAX
             if "debug_test_room" in pressed:
                 world.toggle_test_room()
             if "map" in pressed:

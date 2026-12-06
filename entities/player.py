@@ -26,6 +26,7 @@ from core.timers import Countdown
 from combat.player_hits import HurtMixin
 from entities.abilities import BlockMixin, PunchMixin, SlamMixin
 from entities.cannon import CannonMixin
+from entities.meteor import MeteorMixin
 from entities.states import GROUNDED, State
 
 
@@ -48,7 +49,7 @@ class Afterimage:
     max_life: float
 
 
-class Player(PunchMixin, SlamMixin, BlockMixin, CannonMixin, HurtMixin):
+class Player(PunchMixin, SlamMixin, BlockMixin, CannonMixin, MeteorMixin, HurtMixin):
     def __init__(self, x: float, y: float) -> None:
         self.body = Body(x, y, C.PLAYER_W, C.PLAYER_H)
         self.state = State.AIR
@@ -103,6 +104,13 @@ class Player(PunchMixin, SlamMixin, BlockMixin, CannonMixin, HurtMixin):
         self.absorbed = 0.0             # blocked damage this block, towards EMPOWER_THRESHOLD
         self.empowered = Countdown()
 
+        # Meteor Strike
+        self.meteor_meter = 0.0         # damage dealt towards the next Meteor Strike
+        self.meteor_timer = Countdown()
+        self.meteor_x = 0.0             # target circle (world x) and the floor under it
+        self.meteor_floor = 0.0
+        self.meteor_from = 0.0
+
         self.flash = Countdown()        # coloured flash when a tech fires
         self.flash_color = C.COLOR_WHITE
         self.charge_flash = Countdown() # white flash at full charge
@@ -129,12 +137,15 @@ class Player(PunchMixin, SlamMixin, BlockMixin, CannonMixin, HurtMixin):
             State.SLIDE: self._update_slide,
             State.HURT: self._update_hurt,
             State.BLOCK: self._update_block,
+            State.METEOR_RISE: self._update_meteor_rise,
+            State.METEOR_AIM: self._update_meteor_aim,
+            State.METEOR_FALL: self._update_meteor_fall,
         }
         self._timers = (self.punch_cd, self.end_timer, self.slam_cd,
                         self.slam_land_timer, self.flash, self.charge_flash,
                         self.hurt_timer, self.shockwave_timer, self.block_timer, self.block_cd,
                         self.block_push, self.block_flash, self.empowered, self.hurt_flicker,
-                        self.impact_cancel)
+                        self.impact_cancel, self.meteor_timer)
 
     # --- helpers ---------------------------------------------------------------
     @property
@@ -210,6 +221,7 @@ class Player(PunchMixin, SlamMixin, BlockMixin, CannonMixin, HurtMixin):
         self.cannon_shots = C.CANNON_SHOTS
         self.block_cd.clear()
         self.empowered.clear()
+        self.meteor_timer.clear()
         self._set_state(State.AIR)
 
     # --- main update ------------------------------------------------------------
@@ -237,7 +249,7 @@ class Player(PunchMixin, SlamMixin, BlockMixin, CannonMixin, HurtMixin):
     def _update_grounded(self, dt: float, inp: Input) -> None:
         """IDLE and RUN. Speed snaps to run speed: the ground is the only place vx is clamped."""
         if (self._try_jump(inp) or self._try_start_punch(inp) or self._try_start_slam(inp)
-                or self._try_start_block(inp)):
+                or self._try_start_block(inp) or self._try_start_meteor(inp)):
             return
         direction = inp.axis_x()
         self.body.vx = direction * C.RUN_SPEED
@@ -248,7 +260,7 @@ class Player(PunchMixin, SlamMixin, BlockMixin, CannonMixin, HurtMixin):
 
     def _update_air(self, dt: float, inp: Input) -> None:
         if (self._try_jump(inp) or self._try_start_punch(inp) or self._try_start_slam(inp)
-                or self._try_start_block(inp)):
+                or self._try_start_block(inp) or self._try_start_meteor(inp)):
             return
         self._air_control(inp.axis_x(), dt)
         self._apply_gravity(dt)
@@ -313,6 +325,9 @@ class Player(PunchMixin, SlamMixin, BlockMixin, CannonMixin, HurtMixin):
         if self.state is State.PUNCH_FLIGHT:
             self._move_flight(dt, room)
             return
+        if self.state in (State.METEOR_RISE, State.METEOR_AIM):
+            self._move_meteor(dt)
+            return
         body = self.body
         # Walking down a slope: pull the feet down as far as we moved sideways (+2 px).
         glued = self.on_ground and body.vy >= 0 and self.state in GROUNDED
@@ -325,6 +340,9 @@ class Player(PunchMixin, SlamMixin, BlockMixin, CannonMixin, HurtMixin):
             body.vy = 0.0
 
     def _after_move(self, inp: Input, room: TileGrid) -> None:
+        if self.state in (State.METEOR_RISE, State.METEOR_AIM):
+            self.on_ground = False
+            return
         self.on_ground = touching_ground(self.body, room, snap=self.body.vy >= 0)
         if self.on_ground:
             inp.refresh_coyote()
@@ -335,6 +353,8 @@ class Player(PunchMixin, SlamMixin, BlockMixin, CannonMixin, HurtMixin):
             self._emit("land", *self.feet, strength=self._fall_speed)
             self.last_air_peak_vx, self.air_peak_vx = self.air_peak_vx, 0.0
             self._set_state(State.IDLE)
+        elif state is State.METEOR_FALL and landed:
+            self._land_meteor()
         elif state in (State.SLAM_RISE, State.SLAM_FALL) and landed:
             self.last_air_peak_vx, self.air_peak_vx = self.air_peak_vx, 0.0
             self._land_slam(inp, room)

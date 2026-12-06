@@ -15,14 +15,14 @@ import config as C
 from combat.hitbox import Hitbox, new_attack_id, player_hitboxes
 from combat.impact_frames import ImpactEvent
 from core.timers import Countdown
-from entities.states import State
+from entities.states import METEOR_STATES, State
 
 if TYPE_CHECKING:
     from entities.enemy_base import Enemy
     from world.world import World
 
 # The player can't be hurt by touching an enemy while attacking with these.
-CONTACT_IMMUNE = {State.PUNCH_FLIGHT, State.SLAM_FALL}
+CONTACT_IMMUNE = {State.PUNCH_FLIGHT, State.SLAM_FALL} | METEOR_STATES
 
 
 MAX_HP = C.PLAYER_MASKS * C.MASK_HP
@@ -148,6 +148,7 @@ def _raise_impact(world: World, box: Hitbox, targets: list[Enemy], contact: tupl
     world.start_impact(ImpactEvent(
         "empowered_punch", (contact[0] - ox, contact[1] - oy), (world.player.facing, 0.0), damage,
         targets, wall_slam=wall_point is not None, wall_point=wall_point, kill=kill,
+        boss=any(getattr(t, "IS_BOSS", False) for t in targets),
         seed=random.getrandbits(32), camera=(ox, oy)))
 
 
@@ -172,9 +173,12 @@ def _splash(world: World, box: Hitbox, target: Enemy, kvx: float, kvy: float) ->
 
 def hit_enemy(world: World, enemy: Enemy, damage: float, kvx: float, kvy: float,
               point: tuple[float, float], direction: int, hitstop: int = C.HITSTOP_HIT,
-              shake: float = C.SHAKE_HIT, sparks: int = 10) -> None:
-    """Damage + knockback + the normal hit cues (white flash, sparks, hit-stop, shake)."""
+              shake: float = C.SHAKE_HIT, sparks: int = 10, meter: bool = True) -> None:
+    """Damage + knockback + the normal hit cues (white flash, sparks, hit-stop, shake).
+    Damage dealt fills the Meteor Strike meter (except the meteor's own)."""
     enemy.take_damage(damage, kvx, kvy)
+    if meter:
+        world.player.add_meter(damage)
     world.damage_numbers.append(DamageNumber(point[0], point[1] - 10, damage))
     world.particles.sparks(point[0], point[1], sparks, direction or 1)
     world.particles.ink(point[0], point[1], 4, direction or 1)
@@ -187,6 +191,7 @@ def hit_enemy(world: World, enemy: Enemy, damage: float, kvx: float, kvy: float,
 def wall_slam(world: World, enemy: Enemy, x: float, y: float, direction: int) -> None:
     """An enemy hit a wall during knockback: bonus damage and much bigger cues."""
     enemy.take_damage(C.WALL_SLAM_DAMAGE)
+    world.player.add_meter(C.WALL_SLAM_DAMAGE)
     world.damage_numbers.append(DamageNumber(x, y - 24, C.WALL_SLAM_DAMAGE, big=True))
     fx = world.particles
     fx.sparks(x, y, 26, direction)
@@ -195,12 +200,12 @@ def wall_slam(world: World, enemy: Enemy, x: float, y: float, direction: int) ->
     fx.ring(x, y, 4, 40, 0.18)
     fx.dust(x, y + 10, 10, -direction)
     fx.rocks(x, y, 6)
-    world.cracks.append(_make_crack(x, y, direction))
+    world.cracks.append(make_crack(x, y, direction))
     world.hitstop.freeze(C.HITSTOP_WALL_SLAM)
     world.camera.add_shake(C.SHAKE_WALL_SLAM)
 
 
-def _make_crack(x: float, y: float, direction: int) -> Crack:
+def make_crack(x: float, y: float, direction: int) -> Crack:
     """A few jagged lines spreading over the wall surface from the impact point."""
     lines = []
     for _ in range(6):
@@ -227,6 +232,11 @@ def _enemy_attacks(world: World) -> None:
         if smash is not None and not enemy.dead and smash.colliderect(body):
             player.take_hit(enemy.body.cx, C.HEAVY_SMASH_DAMAGE)
             return
+        for box in getattr(enemy, "attack_boxes", list)():     # the boss: (rect, damage, x[, unblockable])
+            if not enemy.dead and box[0].colliderect(body):
+                source_x = box[2] if len(box) < 4 or not box[3] else player.body.cx - player.facing * 64
+                player.take_hit(source_x, box[1])
+                return
     for proj in world.projectiles:
         if proj.alive and proj.rect.colliderect(body):
             proj.alive = False

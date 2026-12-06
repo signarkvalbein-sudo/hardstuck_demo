@@ -157,9 +157,10 @@ class ParticlePool:
 
     def draw_light(self, surface: pygame.Surface, ox: int, oy: int) -> None:
         """Sparks, rings and streaks: drawn on a black canvas, then added onto the scene."""
-        if self._light is None:
-            self._light = pygame.Surface((C.VIEW_W, C.VIEW_H)).convert()
+        if self._light is None or self._light.get_size() != surface.get_size():
+            self._light = pygame.Surface(surface.get_size()).convert()   # bigger while zoomed out
             self._light.fill((0, 0, 0))
+            self._dirty = None
         canvas = self._light
         if self._dirty is not None:
             canvas.fill((0, 0, 0), self._dirty)     # only clear what was drawn last frame

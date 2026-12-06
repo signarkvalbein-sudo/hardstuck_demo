@@ -13,7 +13,9 @@ import pygame
 
 import config as C
 from entities.enemies import EnemyState, Flyer, Heavy
+from entities.boss import Bellwarden
 from entities.ghost import Ghost
+from render.art_boss import boss_glows, draw_boss
 from render.ink import Canvas, cached, silhouette
 from render.lighting import Glow
 from render.palettes import Color, mix, scale
@@ -171,6 +173,9 @@ def _sprite_and_anchor(enemy: Enemy) -> tuple[pygame.Surface, tuple[float, float
 def draw_enemy(surface: pygame.Surface, enemy: Enemy, ox: int, oy: int) -> None:
     if enemy.dead:
         return
+    if isinstance(enemy, Bellwarden):
+        draw_boss(surface, enemy, ox, oy)
+        return
     if isinstance(enemy, Heavy) and enemy.state is EnemyState.TELEGRAPH:
         zone = enemy.danger_zone().move(-ox, -oy)
         blink = int(enemy.time * 12) % 2
@@ -199,6 +204,8 @@ def draw_enemy(surface: pygame.Surface, enemy: Enemy, ox: int, oy: int) -> None:
 
 def enemy_glows(enemy: Enemy) -> list[Glow]:
     """Orange danger light: the heavy's raised fist and the flyer's eye while aiming."""
+    if isinstance(enemy, Bellwarden):
+        return boss_glows(enemy)
     b = enemy.body
     if isinstance(enemy, Heavy) and enemy.state is EnemyState.TELEGRAPH:
         k = 1.0 - enemy.timer.left / C.HEAVY_WINDUP

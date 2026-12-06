@@ -60,6 +60,7 @@ class Hud:
                 frac = player.block_timer.left / C.BLOCK_MAX_TIME
                 pygame.draw.rect(surface, C.COLOR_SHIELD, (LEFT + i * (ICON + 6), y + ICON + 2, round(ICON * frac), 2))
 
+        _draw_meteor_meter(surface, LEFT + len(icons) * (ICON + 6), y, player)
         if player.empowered.active:
             self._draw_empowered(surface, player.empowered, y + ICON + 8)
 
@@ -74,6 +75,24 @@ class Hud:
         pygame.draw.rect(surface, C.COLOR_EMPOWER, (bar.x, bar.y, round(width * frac), bar.h), border_radius=2)
         label = self._small.render("EMPOWERED", True, C.COLOR_EMPOWER_HOT)
         surface.blit(label, (LEFT + width + 8, y - 3))
+
+
+def _draw_meteor_meter(surface: pygame.Surface, x: int, y: int, player: Player) -> None:
+    """Meteor Strike: a ring that fills with damage dealt; full = a glowing orange disc (press Q)."""
+    frac = player.meteor_meter / C.METEOR_METER_MAX
+    center = (x + ICON // 2, y + ICON // 2)
+    r = ICON // 2
+    pygame.draw.circle(surface, C.COLOR_OUTLINE, center, r + 2)
+    if frac >= 1.0:
+        pulse = 0.75 + 0.25 * math.sin(player.time * 6)
+        pygame.draw.circle(surface, scale(C.COLOR_METEOR, pulse), center, r)
+        pygame.draw.circle(surface, C.COLOR_METEOR_HOT, center, r // 2)
+        return
+    pygame.draw.circle(surface, C.COLOR_HUD_EMPTY, center, r, 2)
+    if frac > 0:
+        box = pygame.Rect(0, 0, 2 * r, 2 * r)
+        box.center = center
+        pygame.draw.arc(surface, C.COLOR_METEOR, box, math.pi / 2, math.pi / 2 + 2 * math.pi * frac, 3)
 
 
 def _draw_mask(surface: pygame.Surface, x: int, y: int, left: float) -> None:

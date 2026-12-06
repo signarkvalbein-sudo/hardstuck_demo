@@ -43,6 +43,8 @@ Run: `python -m venv .venv`, `pip install -r requirements.txt`, then `python mai
 - Stage 6 (world: 23 rooms, transitions, benches, save file, shade, map, shop,
   breakable walls, abilities from altars): built 2026-12-06, not yet accepted.
   Rooms are text files in `world/rooms/`; check the layout with `python -m world.atlas`.
-- Next main stages: 7 (Meteor Strike + boss), 8 (polish).
+- Stage 7 (Meteor Strike on Q, the Bellwarden boss in `a1_throne` above the attic):
+  built 2026-12-06, not yet accepted.
+- Next: Stage 8 (title, pause, settings, controller, sound hooks, credits), then IF-3/IF-4.
 - The user gave permission (2026-12-06) to build through the stages without waiting for
   approval and to collect questions in a list instead; see the commit messages.

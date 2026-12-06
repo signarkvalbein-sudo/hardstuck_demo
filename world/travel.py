@@ -22,6 +22,7 @@ from render.lighting import Lighting
 from render.palettes import palette
 from render.particles import AmbientMotes
 from ui.menus import Banner
+from world.arena import Arena
 from world.props import apply_saved_state
 from world.save import Ghost as GhostRecord
 
@@ -87,6 +88,7 @@ class TravelMixin:
             self._scenes.popitem(last=False)
         self.palette, self.layers, self.lighting, self.motes = scene
         self.reset_enemies()
+        self.arena = Arena(self) if self.room.boss_spawn is not None else None
         self.impact = None
         self.hitstop.ticks = 0
         self.safe_spot = None
@@ -206,6 +208,7 @@ class TravelMixin:
         if self.fade.phase:
             return
         p, room = self.player, self.room
+        self.save.ghost = None                  # dying again before you reach it: that shade is gone
         if self.currency > 0 and room.info.pos is not None:
             x, y = p.body.x, p.body.y
             if y > room.pixel_h - p.body.h and self.safe_spot is not None:
