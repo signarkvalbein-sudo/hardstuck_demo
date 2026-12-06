@@ -12,6 +12,7 @@ import config as C
 from combat.damage import fire_cannon, make_crack, wall_slam
 from combat.meteor_hits import meteor_blast
 from combat.quake import QuakeWave, floor_at
+from core.audio import sfx
 from entities.enemies import Enemy, EnemyEvent, Pickup, Projectile
 from entities.ghost import Ghost
 from entities.player import PlayerEvent
@@ -21,8 +22,21 @@ if TYPE_CHECKING:
     from world.world import World
 
 
+# Event -> placeholder sound (core/audio.py). Events not listed make no sound.
+PLAYER_SOUNDS = {"jump": "jump", "full_charge": "charge_full", "punch": "punch", "wall_hit": "wall_hit",
+                 "jump_cancel": "jump_cancel", "slam_start": "slam_start", "slam_cancel": "slam_cancel",
+                 "slam_land": "slam_land", "bhop": "bhop", "slide_start": "slide", "cannon": "cannon",
+                 "block_start": "block_start", "block_hit": "block_hit", "empowered": "empowered",
+                 "meteor_rise": "meteor_rise", "meteor_land": "meteor_land", "hurt": "hurt"}
+ENEMY_SOUNDS = {"die": "enemy_die", "shoot": "shoot", "heavy_smash": "heavy_smash", "boss_smash": "boss_smash",
+                "boss_quake": "boss_quake", "boss_charge": "boss_charge", "boss_wall": "boss_wall",
+                "boss_roar": "boss_roar"}
+
+
 def on_enemy_event(world: World, enemy: Enemy, e: EnemyEvent) -> None:
     fx = world.particles
+    if e.kind in ENEMY_SOUNDS:
+        sfx.play(ENEMY_SOUNDS[e.kind])
     if e.kind == "wall_slam":
         wall_slam(world, enemy, e.x, e.y, e.direction)
     elif e.kind == "die":
@@ -74,6 +88,10 @@ def on_enemy_event(world: World, enemy: Enemy, e: EnemyEvent) -> None:
 def on_player_event(world: World, e: PlayerEvent) -> None:
     fx = world.particles
     p = world.player
+    if e.kind in PLAYER_SOUNDS:
+        sfx.play(PLAYER_SOUNDS[e.kind])
+    elif e.kind == "land" and e.strength > C.LAND_DUST_SPEED:
+        sfx.play("land", min(1.0, e.strength / 1400))
     if e.kind == "jump":
         fx.dust(e.x, e.y, 4)
     elif e.kind == "land" and e.strength > C.LAND_DUST_SPEED:

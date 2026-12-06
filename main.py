@@ -5,18 +5,25 @@ no matter how fast frames are drawn. An "accumulator" collects the real time tha
 has passed, and we run as many whole steps as fit into it. Jumps and punches then
 behave exactly the same on every computer, which matters for timing-based techs.
 
-Run with:  .venv/bin/python main.py        (add --new to ignore the save file)
+Scenes: the title screen first, then the game. Esc in the game opens the pause menu.
+
+Run with:  .venv/bin/python main.py        (--new skips the title and starts a new game)
 """
 from __future__ import annotations
 
 import gc
+import os
 import sys
 
 import pygame
 
 import config as C
+from core.audio import sfx
 from core.input import Input
+from core.settings import Settings
 from debug import DebugOverlay
+from ui.menus import prepare_fonts, text
+from ui.screens import PauseMenu, TitleScreen
 from world.save import SaveData
 from world.world import World
 
@@ -50,21 +57,52 @@ def present(view: pygame.Surface) -> None:
     pygame.display.flip()
 
 
+def start_game(inp: Input, view: pygame.Surface, new: bool) -> World:
+    """Build the world (a second or so the first time: show a word meanwhile)."""
+    view.fill(C.COLOR_INK)
+    text(view, "...", 30, C.COLOR_MENU_DIM, (C.VIEW_W / 2, C.VIEW_H / 2))
+    present(view)
+    world = World(inp, SaveData() if new else SaveData.read())
+    if new:
+        world.show_banner(C.NEW_GAME_TITLE, C.NEW_GAME_LINE)
+    # Everything built while loading (sprites, layers) lives for the whole game. Freezing it
+    # tells Python's garbage collector to stop re-checking those objects, which avoids
+    # occasional long pauses in the middle of play.
+    gc.collect()
+    gc.freeze()
+    return world
+
+
 def main() -> None:
     pygame.init()
     create_window()
     pygame.mouse.set_visible(not C.HIDE_SYSTEM_CURSOR)
     view = pygame.Surface((C.VIEW_W, C.VIEW_H)).convert()
     clock = pygame.time.Clock()
-    inp = Input()
-    save = SaveData() if "--new" in sys.argv else SaveData.read()
-    world = World(inp, save)
+    settings = Settings.read()
+    sfx.init()
+    prepare_fonts()
+    inp = Input(settings.bindings())
     debug = DebugOverlay()
-    # Everything built while loading (sprites, layers) lives for the whole game. Freezing it
-    # tells Python's garbage collector to stop re-checking those objects, which avoids
-    # occasional long pauses in the middle of play.
-    gc.collect()
-    gc.freeze()
+    world: World | None = None
+    title: TitleScreen | None = None
+
+    def apply_settings() -> None:
+        """Settings changed in a menu: use them now and remember them."""
+        inp.set_bindings(settings.bindings())
+        sfx.set_volume(settings.volume)
+        if world is not None:
+            world.camera.shake_scale = 1.0 if settings.screen_shake else 0.0
+        settings.write()
+
+    def open_title() -> TitleScreen:
+        return TitleScreen(settings, apply_settings, inp, os.path.exists(C.SAVE_FILE))
+
+    if "--new" in sys.argv:
+        world = start_game(inp, view, new=True)
+    else:
+        title = open_title()
+    apply_settings()
 
     acc = 0.0
     steps, ups, ups_timer = 0, 0, 0.0
@@ -73,16 +111,44 @@ def main() -> None:
         acc += frame_time
         inp.poll(view_area())            # read events every frame; presses wait for a step
         pressed = inp.frame_pressed
-        if inp.quit_requested or ("quit" in pressed and world.overlay is None):
-            world.write_save()
+        if inp.quit_requested:
+            if world is not None:
+                world.write_save()
             break
         if "debug" in pressed:
             debug.toggle()
-        if world.overlay is not None:
+
+        if title is not None:            # --- title screen -----------------------------------
+            title.update(frame_time)
+            title.handle(pressed)
+            if title.result == "quit":
+                break
+            if title.result in ("new", "continue"):
+                world = start_game(inp, view, new=title.result == "new")
+                title = None
+                apply_settings()
+                acc = 0.0
+                continue
+            title.draw(view)
+            present(view)
+            acc = 0.0
+            continue
+
+        if world.overlay is not None:    # --- the game -----------------------------------------
             world.overlay.handle(pressed)
             if world.overlay.closed:
+                result = getattr(world.overlay, "result", None)
                 world.overlay = None
+                if result in ("title", "exit"):
+                    world.write_save()
+                    if result == "exit":
+                        break
+                    world = None
+                    title = open_title()
+                    continue
         elif not world.fade.blocking:
+            if "quit" in pressed:
+                world.overlay = PauseMenu(world, settings, apply_settings)
             if "debug_empower" in pressed:
                 world.debug_empower = not world.debug_empower
             if "debug_unlock" in pressed:

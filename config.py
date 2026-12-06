@@ -586,11 +586,14 @@ KEYS = {
     "debug_meter": (pygame.K_F5,),       # test aid: fill the Meteor Strike meter
     "meteor": (pygame.K_q,),
     "reset": (pygame.K_r,),
-    "quit": (pygame.K_ESCAPE,),          # closes a menu first; saves and quits otherwise
+    "quit": (pygame.K_ESCAPE,),          # closes a menu first; opens the pause menu otherwise
     "interact": (pygame.K_w, pygame.K_UP),   # rest at a bench, talk, take an altar
     "map": (pygame.K_m, pygame.K_TAB),
     "menu_up": (pygame.K_w, pygame.K_UP),
     "menu_down": (pygame.K_s, pygame.K_DOWN),
+    "menu_left": (pygame.K_a, pygame.K_LEFT),
+    "menu_right": (pygame.K_d, pygame.K_RIGHT),
+    "menu_back": (pygame.K_BACKSPACE,),
     "confirm": (pygame.K_SPACE, pygame.K_RETURN, pygame.K_e, pygame.K_j),
 }
 
@@ -599,3 +602,62 @@ MOUSE_BUTTONS = {
     "cannon": (1,),
     "punch": (3,),                       # right click (J also works)
 }
+
+# --- Stage 8: menus, settings, sound, controller ------------------------------------
+SETTINGS_FILE = "settings.json"
+REBINDABLE = ("left", "right", "jump", "punch", "slam", "block", "cannon", "meteor", "interact", "map")
+ACTION_NAMES = {"left": "Run left", "right": "Run right", "jump": "Jump / cancel", "punch": "Rocket Punch",
+                "slam": "Seismic Slam", "block": "Power Block", "cannon": "Hand Cannon",
+                "meteor": "Meteor Strike", "interact": "Rest / talk / take", "map": "Map"}
+DEFAULT_VOLUME = 0.7                     # 0..1, master volume for every sound
+VOLUME_STEP = 0.1
+TITLE_NAME = "HARD PLAT"
+TITLE_TAGLINE = "a gauntlet in the dark"
+TITLE_MOTES = 70                         # drifting specks behind the title
+NEW_GAME_CONFIRM_TIME = 2.5              # "press again to start over" stays this long
+NEW_GAME_TITLE = "Find the sealed throne"
+NEW_GAME_LINE = "Lost? ESC pauses and tells you where to go next."
+
+# Placeholder sounds are made in code at startup (no files). Each is a short tone sweep and/or
+# noise burst: (start Hz, end Hz, length s, noise 0..1, volume 0..1). Real sounds can replace
+# them later by putting <name>.wav in assets/sounds/.
+SOUND_RATE = 22050
+SOUNDS = {
+    "jump": (300, 520, 0.08, 0.1, 0.35), "land": (120, 70, 0.07, 0.6, 0.3),
+    "charge_full": (880, 1320, 0.09, 0.0, 0.35), "punch": (180, 90, 0.14, 0.7, 0.45),
+    "hit": (220, 60, 0.12, 0.8, 0.6), "wall_slam": (110, 35, 0.32, 0.9, 0.85),
+    "wall_hit": (160, 60, 0.12, 0.8, 0.45), "jump_cancel": (420, 760, 0.07, 0.2, 0.35),
+    "slam_start": (200, 420, 0.1, 0.3, 0.35), "slam_land": (90, 30, 0.28, 0.9, 0.75),
+    "slam_cancel": (500, 900, 0.08, 0.1, 0.4), "bhop": (360, 720, 0.09, 0.2, 0.4),
+    "slide": (900, 700, 0.12, 0.8, 0.25), "cannon": (300, 120, 0.1, 0.9, 0.45),
+    "block_start": (600, 500, 0.06, 0.1, 0.3), "block_hit": (700, 300, 0.12, 0.6, 0.5),
+    "empowered": (300, 1200, 0.45, 0.1, 0.55), "hurt": (240, 90, 0.2, 0.5, 0.6),
+    "enemy_die": (400, 80, 0.25, 0.5, 0.45), "pickup": (1200, 1600, 0.05, 0.0, 0.2),
+    "shoot": (500, 300, 0.1, 0.3, 0.25), "heavy_smash": (100, 40, 0.3, 0.9, 0.7),
+    "boss_smash": (80, 30, 0.4, 0.9, 0.85), "boss_quake": (60, 30, 0.7, 1.0, 0.8),
+    "boss_charge": (140, 220, 0.3, 0.6, 0.6), "boss_wall": (90, 30, 0.45, 1.0, 0.9),
+    "boss_roar": (120, 70, 0.9, 0.5, 0.8), "meteor_rise": (200, 900, 0.4, 0.4, 0.55),
+    "meteor_land": (70, 20, 0.7, 1.0, 1.0), "break_wall": (150, 40, 0.4, 1.0, 0.7),
+    "bench": (440, 660, 0.35, 0.0, 0.35), "altar": (330, 990, 0.8, 0.05, 0.5),
+    "door": (200, 150, 0.15, 0.3, 0.2), "die": (300, 60, 0.9, 0.3, 0.6),
+    "menu_move": (700, 700, 0.03, 0.0, 0.2), "menu_confirm": (600, 900, 0.07, 0.0, 0.3),
+    "gate": (90, 60, 0.5, 0.9, 0.7),
+}
+
+# Controller (pygame joystick, Xbox-style button numbers as SDL reports them on Windows).
+PAD_DEADZONE = 0.35                      # stick movement smaller than this is ignored
+PAD_AIM_DISTANCE = 220                   # px from the player: where the right stick puts the aim
+PAD_TRIGGER_AT = 0.5                     # a trigger counts as pressed past this
+PAD_BUTTONS = {                          # button number -> actions
+    0: ("jump", "confirm"),              # A
+    1: ("interact", "menu_back"),        # B
+    2: ("punch",),                       # X
+    3: ("meteor",),                      # Y
+    4: ("block",),                       # LB
+    5: ("slam",),                        # RB
+    6: ("map",),                         # Back / View
+    7: ("quit",),                        # Start / Menu: pause
+}
+PAD_TRIGGERS = {4: ("block",), 5: ("cannon",)}   # axis number -> actions (LT, RT)
+PAD_AXES = (0, 1, 2, 3)                  # left x, left y, right x, right y
+

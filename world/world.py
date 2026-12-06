@@ -5,6 +5,7 @@ are in world/travel.py; what props do is in world/props.py; event effects in wor
 """
 from __future__ import annotations
 
+import math
 import random
 
 import pygame
@@ -13,6 +14,7 @@ import config as C
 from combat.damage import Crack, DamageNumber, Pellet, resolve_combat
 from combat.impact_frames import ImpactDirector, ImpactSequence
 from combat.quake import QuakeWave
+from core.audio import sfx
 from core.camera import Camera
 from core.input import Input
 from core.timers import Countdown, HitStop
@@ -185,6 +187,12 @@ class World(TravelMixin, ImpactMixin):
             if not p.empowered.active:
                 p.empowered.start(C.EMPOWER_TIME)
             p.punch_cd.clear()
+        if self.input.stick_aim is not None:   # controller: the right stick puts the pointer
+            sx, sy = self.input.stick_aim
+            n = math.hypot(sx, sy)
+            cx, cy = p.center
+            self.input.mouse_view = (cx - self.camera.x + sx / n * C.PAD_AIM_DISTANCE,
+                                     cy - self.camera.y + sy / n * C.PAD_AIM_DISTANCE)
         mx, my = self.input.mouse_view
         p.aim = (mx + self.camera.x, my + self.camera.y)   # pointer in world coordinates
         p.update(dt, inp, self.room)
@@ -207,6 +215,7 @@ class World(TravelMixin, ImpactMixin):
             pickup.update(wdt, self.room, p)
             if pickup.collected:
                 self.currency += 1
+                sfx.play("pickup")
                 self.particles.ring(*p.center, 6, 14, 0.12, color=C.COLOR_PICKUP)
         self.pickups = [k for k in self.pickups if not k.collected]
         self.enemies = [e for e in self.enemies if not e.dead]
@@ -302,7 +311,7 @@ class World(TravelMixin, ImpactMixin):
         prop = nearby_prop(self)
         if prop is not None and self.overlay is None:
             top = min(prop.rect.y, self.player.body.y)       # above the prop and your head
-            draw_prompt(view, prompt_for(self, prop), prop.x - ox, top - oy - 16)
+            draw_prompt(view, prompt_for(self, prop), prop.x - ox, top - oy - 16, self.input.key_name("interact"))
         draw_aim(view, self.player, self.room, self.input.mouse_view, ox, oy)
         self.hud.draw(view, self.player, self.currency)
         if self.arena is not None and self.arena.show_bar:

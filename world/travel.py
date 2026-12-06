@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Callable
 
 import config as C
+from core.audio import sfx
 from entities.enemies import spawn_enemies
 from entities.ghost import Ghost
 from entities.states import State
@@ -134,6 +135,7 @@ class TravelMixin:
             info = self.atlas.room_at(*target, exclude=room.id)
             if info is not None:
                 wx, wy, up = ox + b.x, oy + b.y, b.y < 0
+                sfx.play("door")
                 self.fade.start(C.TRANSITION_FADE_OUT, C.TRANSITION_FADE_IN,
                                 lambda: self._arrive(info.id, wx, wy, up))
                 return
@@ -216,6 +218,7 @@ class TravelMixin:
             w, h = C.GHOST_SIZE
             self.save.ghost = GhostRecord(room.id, x + p.body.w / 2 - w / 2, y + p.body.h - h - 8, self.currency)
         self.currency = 0
+        sfx.play("die")
         self.camera.add_shake(0.5)
         self.fade.start(C.DEATH_FADE_OUT, C.DEATH_FADE_IN, self._wake_at_bench, hold=C.DEATH_FREEZE)
 

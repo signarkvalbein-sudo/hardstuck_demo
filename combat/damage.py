@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 import config as C
 from combat.hitbox import Hitbox, new_attack_id, player_hitboxes
 from combat.impact_frames import ImpactEvent
+from core.audio import sfx
 from core.timers import Countdown
 from entities.states import METEOR_STATES, State
 
@@ -177,6 +178,7 @@ def hit_enemy(world: World, enemy: Enemy, damage: float, kvx: float, kvy: float,
     """Damage + knockback + the normal hit cues (white flash, sparks, hit-stop, shake).
     Damage dealt fills the Meteor Strike meter (except the meteor's own)."""
     enemy.take_damage(damage, kvx, kvy)
+    sfx.play("hit", 0.6 + 0.4 * min(1.0, damage / C.PUNCH_DAMAGE_MAX))
     if meter:
         world.player.add_meter(damage)
     world.damage_numbers.append(DamageNumber(point[0], point[1] - 10, damage))
@@ -191,6 +193,7 @@ def hit_enemy(world: World, enemy: Enemy, damage: float, kvx: float, kvy: float,
 def wall_slam(world: World, enemy: Enemy, x: float, y: float, direction: int) -> None:
     """An enemy hit a wall during knockback: bonus damage and much bigger cues."""
     enemy.take_damage(C.WALL_SLAM_DAMAGE)
+    sfx.play("wall_slam")
     world.player.add_meter(C.WALL_SLAM_DAMAGE)
     world.damage_numbers.append(DamageNumber(x, y - 24, C.WALL_SLAM_DAMAGE, big=True))
     fx = world.particles

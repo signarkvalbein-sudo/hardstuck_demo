@@ -3,6 +3,7 @@ area: 1
 pos: 16 -28
 label: 11 9 17 tiles: jump, slam straight up,
 label: 11 10 punch during the rise = slam cancel
+label: 11 11 above the shelf: the attic, and the sealed throne
 ---
 ##....############################################
 #................................................#

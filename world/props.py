@@ -11,6 +11,7 @@ import pygame
 
 import config as C
 from combat.hitbox import player_hitboxes
+from core.audio import sfx
 from entities.enemies import Pickup
 from world.room import Prop
 
@@ -42,6 +43,7 @@ def punch_wall(world: World, x: float, y: float, direction: int) -> bool:
             world.show_banner("Reinforced. Only an Empowered punch breaks it.", short=True)
             return False
         world.room.break_wall(wall)
+        sfx.play("break_wall")
         world.save.mark(world.save.broken, world.room.id, wall.index)
         r = wall.rect
         for ty in range(r.top + 8, r.bottom, 20):
@@ -104,6 +106,7 @@ def interact(world: World, prop: Prop) -> None:
         save.bench_x = prop.x - p.body.w / 2
         save.bench_y = prop.y - p.body.h
         world.write_save()
+        sfx.play("bench")
         world.particles.ring(prop.x, prop.y - 20, 8, 46, 0.3, color=C.COLOR_LAMP)
         world.show_banner("Rested. Masks restored, game saved.")
     elif prop.kind == "vendor":
@@ -116,6 +119,7 @@ def interact(world: World, prop: Prop) -> None:
                 save.abilities.append(ability)
         prop.used = True
         world.write_save()
+        sfx.play("altar")
         r = prop.rect
         world.particles.ring(r.centerx, r.y + 9, 10, 80, 0.4, color=C.COLOR_ALTAR.get(ability, C.COLOR_WHITE))
         world.camera.add_shake(0.3)

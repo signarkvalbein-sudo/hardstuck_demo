@@ -45,6 +45,8 @@ Run: `python -m venv .venv`, `pip install -r requirements.txt`, then `python mai
   Rooms are text files in `world/rooms/`; check the layout with `python -m world.atlas`.
 - Stage 7 (Meteor Strike on Q, the Bellwarden boss in `a1_throne` above the attic):
   built 2026-12-06, not yet accepted.
-- Next: Stage 8 (title, pause, settings, controller, sound hooks, credits), then IF-3/IF-4.
+- Stage 8 (title, pause, settings with key rebinding, controller, placeholder sounds,
+  credits, direction signs): built 2026-12-06, not yet accepted.
+- Next: IF-3 (meteor impact frames, flash safety) and IF-4 (polish).
 - The user gave permission (2026-12-06) to build through the stages without waiting for
   approval and to collect questions in a list instead; see the commit messages.

@@ -28,7 +28,7 @@ class MapScreen:
         self.oy = TOP + (C.VIEW_H - TOP - BOTTOM - b.h * self.scale) / 2
 
     def handle(self, pressed: set[str]) -> None:
-        if pressed & {"quit", "map", "confirm"}:
+        if pressed & {"quit", "map", "confirm", "menu_back"}:
             self.closed = True
 
     def update(self, dt: float) -> None:

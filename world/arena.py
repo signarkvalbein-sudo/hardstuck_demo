@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import config as C
+from core.audio import sfx
 from core.timers import Countdown
 from entities.boss import Bellwarden
 
@@ -45,6 +46,7 @@ class Arena:
         elif self.state == "fight" and self.boss.dead:
             self.state = "done"
             self.room.set_gates(False)
+            sfx.play("gate")
             if C.BOSS_ID not in world.save.bosses:
                 world.save.bosses.append(C.BOSS_ID)
             world.write_save()
@@ -54,6 +56,7 @@ class Arena:
     def _start(self, world: World) -> None:
         room = self.room
         room.set_gates(True)
+        sfx.play("gate")
         x, floor = room.boss_spawn
         w, h = C.BOSS_SIZE
         self.boss = Bellwarden(x - w / 2, floor - h, floor, C.TILE, (room.cols - 1) * C.TILE)

@@ -2,6 +2,8 @@ name: Crossroads
 area: 1
 pos: 40 12
 label: 14 19 the old well
+label: 27 3 up: the tower stair
+label: 22 17 east: the broken bridge
 ---
 ####################################....##########
 ####################################....##########

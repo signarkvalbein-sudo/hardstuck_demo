@@ -23,7 +23,7 @@ def font(size: int, italic: bool = False) -> pygame.font.Font:
 
 def prepare_fonts() -> None:
     """Load every menu font at startup: the first system-font lookup is slow (a hitch)."""
-    for size in (14, 15, 16, 17, 18, 20, 22, 24, 30, 34, 40):
+    for size in (14, 15, 16, 17, 18, 20, 22, 24, 30, 34, 40, 64):
         font(size)
         font(size, italic=True)
 
@@ -73,11 +73,11 @@ class Banner:
             text(view, self.line, 17, C.COLOR_MENU_DIM, (C.VIEW_W / 2, r.bottom + 26), a, italic=True)
 
 
-def draw_prompt(view: pygame.Surface, label: str, x: float, y: float) -> None:
+def draw_prompt(view: pygame.Surface, label: str, x: float, y: float, key: str = "W") -> None:
     """A small 'W  rest' hint above a prop (x, y already in view coordinates)."""
     if not label:
         return
-    text(view, f"W   {label}", 16, C.COLOR_MENU_TEXT, (x, y), 220, italic=True)
+    text(view, f"{key}   {label}", 16, C.COLOR_MENU_TEXT, (x, y), 220, italic=True)
 
 
 class ShopMenu:
@@ -97,7 +97,7 @@ class ShopMenu:
             self.choice = (self.choice - 1) % count
         if "menu_down" in pressed:
             self.choice = (self.choice + 1) % count
-        if "quit" in pressed or "map" in pressed:
+        if pressed & {"quit", "map", "menu_back"}:
             self.closed = True
         elif "confirm" in pressed:
             if self.choice == len(self.items):

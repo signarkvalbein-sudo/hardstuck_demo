@@ -19,14 +19,17 @@ First-time setup (Python 3.11+):
 .venv/bin/pip install -r requirements.txt
 ```
 
-Add `--new` to start a new game without reading `save.json`.
+The game opens on the title screen (Continue / New game / Settings / Credits / Quit).
+Add `--new` to skip the title and start a new game without reading `save.json`.
 
 Controls: A/D run · Space jump (and cancel) · hold right click (or J), release: Rocket Punch ·
 Left Shift (or K): Seismic Slam towards the mouse pointer (once found) · U or left click: Hand Cannon
 towards the pointer · hold E (or L): Power Block (once found) · W/Up: rest at a
 bench, talk to the vendor, take an altar · M or Tab: map · F1 debug · F2 test mode (stay
 Empowered, no punch cooldown) · F3 unlock every ability · F4 test room and back ·
-R back to the last safe ground · Esc closes a menu, otherwise saves and quits
+R back to the last safe ground · Q Meteor Strike · Esc closes a menu, otherwise pauses.
+Keys can be changed in Settings. Controller: left stick / d-pad run, right stick aims,
+A jump, X punch, RB slam, LB or LT block, RT cannon, Y meteor, B interact, Back map, Start pause.
 
 ## Key numbers
 
@@ -245,6 +248,21 @@ every attack and its answer, phase 2, defeat and save (20/20); both ledges reach
 plain slam from 5–8 tiles away at 66–90° aim. Dying with a shade still out now loses that
 shade for good (as in the reference game).
 
+**Stage 8 — polish** (built 2026-12-06, not yet accepted). `main.py` now has two scenes:
+the title screen and the game. `ui/screens.py` has the title (drifting motes, a pulsing
+gauntlet glow), the pause menu (Esc; it also shows a one-line hint towards the next goal,
+worked out from your abilities and the save) and the credits; `ui/settings_menu.py` has
+volume, screen shake on/off and key rebinding (choose an action, press the new key; a key
+taken from another action swaps). Settings live in `settings.json` (`core/settings.py`),
+apart from the save, so a new game keeps them. `core/audio.py` is the sound hook: game code
+calls `sfx.play("hit")`; every sound is a placeholder built in code at startup (a pitch
+sweep plus noise, numbers in `config.SOUNDS`), and a file `assets/sounds/<name>.wav`
+replaces one without code changes. `core/input.py` reads controllers (pygame joystick):
+buttons send the same actions as keys, sticks and triggers make presses when they start,
+the right stick moves the aim. New direction signs in the Crossroads, the Tower Stair and
+the Long Hall, and a new-game banner pointing at the pause hint. Checks: 30/30 Stage 8
+checks, the real main loop driven by scripted key presses (title → game → pause → quit).
+
 ## Decisions (made where the brief was open)
 
 - Rocket Punch works in the air (Sjef, Stage 1), so the "needs the cancel" gap is
@@ -376,6 +394,10 @@ shade for good (as in the reference game).
 - Stage 7: Meteor Strike needs only a full meter (no altar). The boss is original (the
   Bellwarden); the high ledges are the answer to the quake, and a blocked smash still takes
   25 %, so a no-damage run means backing off from the smash.
+- Stage 8: Esc pauses instead of quitting; quitting saves. The pause menu shows a hint
+  towards the next goal, so a new player is never fully stuck. Only keyboard keys can be
+  rebound (mouse and controller buttons are set in `config.py`). "Reduce flashing" is left
+  for IF-3, which is about flash safety.
 - The HUD (masks, overhealth, currency) started in Stage 3 because the overhealth
   test needs it; Stage 4 adds cooldown icons and the empowered timer.
 
@@ -397,4 +419,7 @@ shade for good (as in the reference game).
   ground; a slope with air under it (an overhang) is not supported.
 - On Mac keyboards F1 may need Fn+F1.
 - The boss arena has no spawn marker; the fuzz test drops you in at a fixed spot.
-- No sound yet (the full-charge "click" comes with the sound hooks in Stage 8).
+- The sounds are placeholders (simple synthesized blips and noise).
+- Signs in the rooms name the default keys; they don't change when you rebind.
+- The controller layout is the Xbox one as SDL reports it on Windows; other pads may
+  number their buttons differently (change `PAD_BUTTONS` in `config.py`).

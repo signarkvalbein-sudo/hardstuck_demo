@@ -20,6 +20,7 @@ class Camera:
         self.trauma = 0.0       # shake amount 0..1; offset grows with trauma^2 so small shakes stay subtle
         self._shake_x = 0.0
         self._shake_y = 0.0
+        self.shake_scale = 1.0  # 0 turns screen shake off (settings)
 
     def _target(self, cx: float, cy: float) -> tuple[float, float]:
         return cx + self.look - C.VIEW_W / 2, cy - C.CAM_AIM_ABOVE - C.VIEW_H / 2
@@ -35,7 +36,7 @@ class Camera:
         self._clamp(room_w, room_h)
 
     def add_shake(self, amount: float) -> None:
-        self.trauma = min(1.0, self.trauma + amount)
+        self.trauma = min(1.0, self.trauma + amount * self.shake_scale)
 
     def update(self, dt: float, cx: float, cy: float, facing: int, room_w: int, room_h: int) -> None:
         self.look = _approach(self.look, facing * C.CAM_LOOKAHEAD, C.CAM_LOOKAHEAD_RATE, dt)

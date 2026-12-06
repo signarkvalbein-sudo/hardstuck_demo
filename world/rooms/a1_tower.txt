@@ -1,6 +1,8 @@
 name: Tower Stair
 area: 1
 pos: 66 -20
+label: 2 2 west: the long hall
+label: 14 21 east: overgrown reach
 ---
 ##############################
 #............................#
