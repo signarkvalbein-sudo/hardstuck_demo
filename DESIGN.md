@@ -23,7 +23,7 @@ Add `--new` to start a new game without reading `save.json`.
 
 Controls: A/D run · Space jump (and cancel) · hold right click (or J), release: Rocket Punch ·
 Left Shift (or K): Seismic Slam towards the mouse pointer (once found) · U or left click: Hand Cannon
-towards the pointer · hold L: Power Block (once found) · W/E/Up: rest at a
+towards the pointer · hold E (or L): Power Block (once found) · W/Up: rest at a
 bench, talk to the vendor, take an altar · M or Tab: map · F1 debug · F2 test mode (stay
 Empowered, no punch cooldown) · F3 unlock every ability · F4 test room and back ·
 R back to the last safe ground · Esc closes a menu, otherwise saves and quits

@@ -449,8 +449,8 @@ ALL_ABILITIES = ("punch", "cannon", "slam", "block")
 START_ABILITIES = ("punch", "cannon")  # Seismic Slam and Power Block are found at altars
 ABILITY_NAMES = {"punch": "Rocket Punch", "cannon": "Hand Cannon", "slam": "Seismic Slam",
                  "block": "Power Block"}
-ABILITY_HINTS = {"slam": "Left Shift: leap towards the pointer and drive down. Punch or L while rising: slam cancel",
-                 "block": "hold L: guard the pointer's side. Block 100 damage: Empowered"}
+ABILITY_HINTS = {"slam": "Left Shift: leap towards the pointer and drive down. Punch or E while rising: slam cancel",
+                 "block": "hold E: guard the pointer's side. Block 100 damage: Empowered"}
 PROP_LETTERS = {"=": "bench", "v": "vendor", "!": "altar", "$": "cache"}
 PROP_SIZES = {"bench": (60, 26), "vendor": (40, 62), "altar": (44, 56), "cache": (30, 24)}
 INTERACT_RANGE = 36          # px: how close (horizontally) you must stand to a bench, vendor or altar
@@ -578,7 +578,7 @@ KEYS = {
     "punch": (pygame.K_j,),
     "slam": (pygame.K_LSHIFT, pygame.K_k),
     "cannon": (pygame.K_u,),
-    "block": (pygame.K_l,),
+    "block": (pygame.K_e, pygame.K_l),
     "debug": (pygame.K_F1,),
     "debug_empower": (pygame.K_F2,),     # test mode: stay Empowered, no punch cooldown (see F1)
     "debug_unlock": (pygame.K_F3,),      # test aid: unlock every ability
@@ -587,7 +587,7 @@ KEYS = {
     "meteor": (pygame.K_q,),
     "reset": (pygame.K_r,),
     "quit": (pygame.K_ESCAPE,),          # closes a menu first; saves and quits otherwise
-    "interact": (pygame.K_w, pygame.K_e, pygame.K_UP),   # rest at a bench, talk, take an altar
+    "interact": (pygame.K_w, pygame.K_UP),   # rest at a bench, talk, take an altar
     "map": (pygame.K_m, pygame.K_TAB),
     "menu_up": (pygame.K_w, pygame.K_UP),
     "menu_down": (pygame.K_s, pygame.K_DOWN),
