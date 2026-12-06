@@ -12,6 +12,7 @@ import pygame
 
 import config as C
 from combat.damage import Crack, DamageNumber, Pellet, resolve_combat
+from combat.flash_safety import FlashTracker
 from combat.impact_frames import ImpactDirector, ImpactSequence
 from combat.quake import QuakeWave
 from core.audio import sfx
@@ -78,6 +79,8 @@ class World(TravelMixin, ImpactMixin):
         self.debug_empower = False           # F2 test aid: the player stays Empowered
         self.fade = Fade()
         self.screen_flash = Countdown()      # Meteor Strike landing
+        self.flash_tracker = FlashTracker()  # flash safety across impact sequences (IF-3)
+        self.reduce_flashing = False         # settings: calmer impact frames, no white flashes
         self.zoom = 1.0                      # < 1: the camera shows more (Meteor Strike aim)
         self._zoom_surf: pygame.Surface | None = None
         self.banner: Banner | None = None

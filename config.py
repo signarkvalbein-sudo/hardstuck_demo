@@ -390,7 +390,8 @@ COLOR_DEBUG_PREVIEW = (255, 230, 120)
 # where time eases back for the world (the player always runs at full speed).
 IMPACT = {
     "enabled": True,
-    "tint": {"empowered_punch": (120, 90, 255)},  # the attack's colour (meteor comes in IF-3)
+    "tint": {"empowered_punch": (120, 90, 255),   # the attack's colour: blue-violet punch...
+             "meteor": (255, 150, 40)},             # ...orange meteor (not red: red flashes are unsafe)
     "paper": (242, 238, 228),            # silhouette background
     "ink": (12, 10, 18),                 # silhouette actors
     "terrain": (206, 200, 190),          # the room as a faint grey shape on the paper
@@ -415,6 +416,27 @@ IMPACT = {
         3: (("dark", 6), ("silhouette", 10), ("negative", 6), ("ink", 10), ("tint", 10),
             ("return", 30)),                                                              # 600 ms
     },
+    # Meteor Strike (IF-3): longer beats, radial lines, a shockwave ring. 617 ms / 700 ms.
+    "meteor_recipes": {
+        0: (("dark", 6), ("silhouette", 10), ("tint", 10), ("return", 24)),
+        1: (("dark", 10), ("silhouette", 12), ("negative", 8), ("tint", 14), ("return", 30)),
+        2: (("dark", 10), ("silhouette", 12), ("negative", 8), ("tint", 14), ("return", 30)),
+        3: (("dark", 10), ("silhouette", 12), ("negative", 8), ("ink", 10), ("tint", 14), ("return", 30)),
+    },
+    "meteor_lines": {0: 34, 1: 46, 2: 54, 3: 64},  # radial wedges around the landing point
+    "meteor_upper_share": 0.8,           # share of radial lines above the ground
+    "meteor_ring": 0.75,                 # shockwave ring radius = METEOR_RADIUS x this (screen px)
+    "meteor_ring_width": 5,
+    # Flash safety (WCAG 2.3.1): a flash = two opposite luminance changes of >= flash_delta where
+    # the darker picture is below flash_dark_below. Never more than 3 in any second.
+    "max_flashes_per_second": 3,         # do not raise
+    "flash_delta": 0.10,
+    "flash_dark_below": 0.80,
+    "screen_flash_luminance": 0.9,       # the meteor's white landing flash (when no sequence plays)
+    "normal_luminance": 0.05,            # rough brightness of normal play (the game is dark)
+    # Reduce flashing (settings): negative and ink become tint, paper-white becomes mid-grey.
+    "reduced_paper": (118, 114, 110),
+    "reduced_terrain": (92, 88, 86),
     "zoom": {0: 1.03, 1: 1.04, 2: 1.07, 3: 1.10},   # punch-in towards the contact point (beats 2-5)
     "shake": {0: 0.25, 1: 0.35, 2: 0.5, 3: 0.65},   # trauma added when `return` starts
     "return_ease": 1.5,                  # world speed during return = progress ** this
@@ -618,10 +640,11 @@ NEW_GAME_CONFIRM_TIME = 2.5              # "press again to start over" stays thi
 NEW_GAME_TITLE = "Find the sealed throne"
 NEW_GAME_LINE = "Lost? ESC pauses and tells you where to go next."
 
-# Placeholder sounds are made in code at startup (no files). Each is a short tone sweep and/or
-# noise burst: (start Hz, end Hz, length s, noise 0..1, volume 0..1). Real sounds can replace
-# them later by putting <name>.wav in assets/sounds/.
-SOUND_RATE = 22050
+# Sounds: assets/sounds/<name>.wav (or .ogg). A missing file is silent unless
+# PLACEHOLDER_SOUNDS is True; then a sound is made in code from (start Hz, end Hz, length s,
+# noise 0..1). The last number is each sound's volume (0..1), used for real files too.
+PLACEHOLDER_SOUNDS = False
+SOUND_RATE = 44100
 SOUNDS = {
     "jump": (300, 520, 0.08, 0.1, 0.35), "land": (120, 70, 0.07, 0.6, 0.3),
     "charge_full": (880, 1320, 0.09, 0.0, 0.35), "punch": (180, 90, 0.14, 0.7, 0.45),

@@ -10,6 +10,10 @@ only (no numpy):
 - tint        the real frame as a duotone from near-black to the attack colour
 Beats 2-5 are zoomed in slightly towards the contact point. Lines and cracks come from a
 random.Random(seed), so they differ between hits but stay put within one sequence.
+
+A Meteor Strike (IF-3) gets a radial burst of lines instead of streaks, a shockwave ring
+around the landing point and the orange tint. With Reduce flashing on, the paper is
+mid-grey instead of white (and the director never asks for negative or ink).
 """
 from __future__ import annotations
 
@@ -42,14 +46,23 @@ class Layers:
 class ImpactRenderer:
     """Draws each beat's image once, from the captured layers of the live scene."""
 
-    def __init__(self, event: ImpactEvent, layers: Layers, tier: int) -> None:
+    def __init__(self, event: ImpactEvent, layers: Layers, tier: int, reduced: bool = False) -> None:
         self.event = event
         self.layers = layers
         self.tier = tier
+        self.meteor = event.kind == "meteor"
         self.tint: Color = IMP["tint"][event.kind]
+        self.paper: Color = IMP["reduced_paper"] if reduced else IMP["paper"]
+        self.terrain: Color = IMP["reduced_terrain"] if reduced else IMP["terrain"]
         self.contact = (round(event.contact[0]), round(event.contact[1]))
+        # The star lies along the blow; the meteor's lies along the ground it hit.
+        self.star_dir = (1.0, 0.0) if self.meteor else event.direction
+        self.ring = round(C.METEOR_RADIUS * IMP["meteor_ring"]) if self.meteor else 0
         rng = random.Random(event.seed)
-        self.lines = _speed_lines(rng, self.contact, event.direction, IMP["lines"][tier])
+        if self.meteor:
+            self.lines = _radial_lines(rng, self.contact, IMP["meteor_lines"][tier])
+        else:
+            self.lines = _speed_lines(rng, self.contact, event.direction, IMP["lines"][tier])
         self.cracks = _cracks(rng, event.wall_point, event.direction, tier) if event.wall_point else []
         self._base: pygame.Surface | None = None
         self._gray: pygame.Surface | None = None
@@ -74,24 +87,25 @@ class ImpactRenderer:
         """Paper, grey room, cracks, ink actors and speed lines (shared by the negative)."""
         if self._base is None:
             out = pygame.Surface((C.VIEW_W, C.VIEW_H)).convert()
-            out.fill(IMP["paper"])
-            out.blit(_solid(self.layers.terrain, IMP["terrain"]), (0, 0))
-            _draw_cracks(out, self.cracks, IMP["paper"], IMP["ink"])
+            out.fill(self.paper)
+            out.blit(_solid(self.layers.terrain, self.terrain), (0, 0))
+            _draw_cracks(out, self.cracks, self.paper, IMP["ink"])
             out.blit(_solid(self.layers.actors, IMP["ink"]), (0, 0))
             _draw_lines(out, self.lines, IMP["ink"])
+            self._draw_ring(out, IMP["ink"])
             self._base = out
         return self._base
 
     def _silhouette(self) -> pygame.Surface:
         out = self._silhouette_base().copy()
-        _star(out, self.contact, self.event.direction, self.tint, 1.0)
+        _star(out, self.contact, self.star_dir, self.tint, 1.0)
         return out
 
     def _negative(self) -> pygame.Surface:
         """The silhouette inverted, with a soft glow and a white star on the contact point."""
         out = pygame.transform.invert(self._silhouette_base())
         _add_glow(out, self.contact, IMP["negative_glow_radius"], self.tint)
-        _star(out, self.contact, self.event.direction, (255, 255, 255), 1.15)
+        _star(out, self.contact, self.star_dir, (255, 255, 255), 1.15)
         return out
 
     def _ink(self) -> pygame.Surface:
@@ -99,13 +113,14 @@ class ImpactRenderer:
         gray = self._grayscale()
         cut = max(1, self._percentile(IMP["ink_cut_percentile"]))
         out = pygame.Surface((C.VIEW_W, C.VIEW_H)).convert()
-        out.fill(IMP["paper"])
+        out.fill(self.paper)
         # inverse_set=True: set the pixels that ARE within `cut` of black (the darker ones).
         pygame.transform.threshold(out, gray, (0, 0, 0), (cut, cut, cut), IMP["ink"], 1, None, True)
         out.blit(_solid(self.layers.actors, IMP["ink"]), (0, 0))
         _draw_lines(out, self.lines, IMP["ink"])
-        _draw_cracks(out, self.cracks, IMP["paper"], IMP["ink"], wide=True)
-        _star(out, self.contact, self.event.direction, IMP["ink"], 0.9)
+        _draw_cracks(out, self.cracks, self.paper, IMP["ink"], wide=True)
+        self._draw_ring(out, IMP["ink"])
+        _star(out, self.contact, self.star_dir, IMP["ink"], 0.9)
         return out
 
     def _tint(self) -> pygame.Surface:
@@ -121,7 +136,14 @@ class ImpactRenderer:
         out.blit(_solid(self.layers.actors, dark), (0, 0))
         _draw_lines(out, self.lines, dark)
         _add_glow(out, self.contact, IMP["tint_glow_radius"], self.tint)
+        pale = tuple(min(255, c + 90) for c in self.tint)
+        self._draw_ring(out, pale)                                 # the meteor's pale ring
         return out
+
+    def _draw_ring(self, surface: pygame.Surface, color: Color) -> None:
+        """The meteor's shockwave ring around the landing point (nothing for a punch)."""
+        if self.ring:
+            pygame.draw.circle(surface, color, self.contact, self.ring, IMP["meteor_ring_width"])
 
     # --- helpers for the real-frame beats ------------------------------------------
     def _grayscale(self) -> pygame.Surface:
@@ -174,6 +196,27 @@ def _speed_lines(rng: random.Random, contact: Point, direction: Point, count: in
         tip_across = across * IMP["line_converge"]
         tx = cx + dx * side * gap + px * tip_across
         ty = cy + dy * side * gap + py * tip_across
+        polys.append([(sx + px * width, sy + py * width), (sx - px * width, sy - py * width), (tx, ty)])
+    return polys
+
+
+def _radial_lines(rng: random.Random, contact: Point, count: int) -> list[list[Point]]:
+    """A burst of thin wedges all around the landing point, tips pointing at it. Most come
+    from above: something hit the ground."""
+    cx, cy = contact
+    far = IMP["line_far"]
+    polys = []
+    for _ in range(count):
+        if rng.random() < IMP["meteor_upper_share"]:
+            angle = rng.uniform(math.pi, 2 * math.pi)          # screen y is down: upper half
+        else:
+            angle = rng.uniform(0, math.pi)
+        dx, dy = math.cos(angle), math.sin(angle)
+        px, py = -dy, dx
+        gap = rng.uniform(*IMP["line_gap"]) + (C.METEOR_RADIUS * IMP["meteor_ring"] * 0.6)
+        width = rng.uniform(*IMP["line_width"]) * 1.4
+        sx, sy = cx + dx * far, cy + dy * far
+        tx, ty = cx + dx * gap, cy + dy * gap
         polys.append([(sx + px * width, sy + py * width), (sx - px * width, sy - py * width), (tx, ty)])
     return polys
 

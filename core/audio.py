@@ -1,10 +1,9 @@
-"""Sound hooks and placeholder sounds.
+"""Sound hooks.
 
 Game code only says *what happened*: `sfx.play("hit")`. This module decides what that
-sounds like. For now every sound is made in code at startup: a short tone that slides
-from one pitch to another, mixed with a burst of noise, with a quick fade-out (numbers
-in config.SOUNDS). Dropping assets/sounds/<name>.wav into the project replaces a
-placeholder with a real sound, with no code changes.
+sounds like: the file assets/sounds/hit.wav (or hit.ogg) if it exists. A missing file is
+silent, unless config.PLACEHOLDER_SOUNDS is on: then a stand-in is made in code at
+startup (a short pitch slide mixed with noise; numbers in config.SOUNDS).
 
 If the computer has no audio device, everything here quietly does nothing.
 """
@@ -19,7 +18,7 @@ import pygame
 
 import config as C
 
-SOUND_DIR = os.path.join("assets", "sounds")
+SOUND_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "sounds")
 MIN_GAP = 0.035                 # the same sound twice within this many seconds plays once
 
 
@@ -54,16 +53,19 @@ class Audio:
         """Open the audio device and build the sounds (once, at startup)."""
         try:
             if not pygame.mixer.get_init():
-                pygame.mixer.init(C.SOUND_RATE, -16, 1, 512)
+                pygame.mixer.init(C.SOUND_RATE, -16, 2, 512)
             pygame.mixer.set_num_channels(24)
         except pygame.error:
             return
         freq, _, channels = pygame.mixer.get_init()
         for name, (f0, f1, length, noise, vol) in C.SOUNDS.items():
-            path = os.path.join(SOUND_DIR, f"{name}.wav")
+            path = next((p for p in (os.path.join(SOUND_DIR, f"{name}.{ext}") for ext in ("wav", "ogg"))
+                         if os.path.exists(p)), None)
             try:
-                if os.path.exists(path):
+                if path is not None:
                     snd = pygame.mixer.Sound(path)
+                elif not C.PLACEHOLDER_SOUNDS:
+                    continue
                 else:
                     data = _synth(f0, f1, length, noise, freq)
                     if channels == 2:           # the device wants stereo: duplicate each sample

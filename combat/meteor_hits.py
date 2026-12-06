@@ -5,8 +5,11 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
+import random
+
 import config as C
 from combat.damage import hit_enemy
+from combat.impact_frames import ImpactEvent
 from combat.hitbox import new_attack_id
 from combat.quake import QuakeWave, floor_at
 
@@ -49,7 +52,20 @@ def meteor_blast(world: World, x: float, y: float) -> list[Enemy]:
         attack = new_attack_id()
         for direction in (-1, 1):
             world.quakes.append(QuakeWave(x, floor, direction, attack))
-    world.hitstop.freeze(C.METEOR_HITSTOP)
     world.camera.add_shake(C.METEOR_SHAKE)
-    world.screen_flash.start(C.METEOR_FLASH_TIME)
+    if not (hits and _impact(world, x, y, hits)):
+        # Nothing hit (or no sequence allowed): the plain landing freeze and flash.
+        world.hitstop.freeze(C.METEOR_HITSTOP)
+        world.start_screen_flash(C.METEOR_FLASH_TIME)
     return hits
+
+
+def _impact(world: World, x: float, y: float, hits: list[Enemy]) -> bool:
+    """The meteor's impact frames: the landing point, every enemy hit, the biggest damage."""
+    ox, oy = world.camera.offset
+    top = max(C.METEOR_DAMAGE_CENTER, C.METEOR_DAMAGE_EDGE)
+    return world.start_impact(ImpactEvent(
+        "meteor", (x - ox, y - 20 - oy), (0.0, 1.0), top, list(hits),
+        kill=any(e.dying or e.hp <= 0 for e in hits),
+        boss=any(getattr(e, "IS_BOSS", False) for e in hits),
+        seed=random.getrandbits(32), camera=(ox, oy)))

@@ -1,7 +1,8 @@
 """Impact frames: a split second of stylised ink drawings when a big hit lands.
 
-How it works (Stages IF-1 and IF-2):
-1. Combat raises an ImpactEvent when an Empowered punch connects: who was hit, where on
+How it works (Stages IF-1 to IF-3):
+1. Combat raises an ImpactEvent when an Empowered punch connects, or when a Meteor Strike
+   lands on at least one enemy: who was hit, where on
    screen, which way the blow went, how much damage, and whether the knockback is going
    to end in a wall slam (predicted when the hit lands) or a kill.
 2. The ImpactDirector turns the event into a tier (0-3) from a score, lowers it by one if
@@ -17,6 +18,10 @@ How it works (Stages IF-1 and IF-2):
    at the contact point and time eases from 0 back to full speed for the world (enemies,
    knockback, particles). The player always runs at full speed, so a jump cancel pressed
    during the freeze happens on the first tick of `return`.
+6. Flash safety (combat/flash_safety.py): every beat's brightness is measured when it is
+   drawn. If showing it would make more than 3 flashes in any second (counting the
+   previous sequence too), a negative or ink beat is redrawn as tint, and if even that is
+   too much, the previous picture is simply held a little longer.
 """
 from __future__ import annotations
 
@@ -27,6 +32,7 @@ from typing import TYPE_CHECKING
 import pygame
 
 import config as C
+from combat.flash_safety import FlashTracker, luminance
 from render.impact_draw import ImpactRenderer, Layers
 
 if TYPE_CHECKING:
@@ -41,7 +47,7 @@ __all__ = ["ImpactEvent", "Layers", "Beat", "ImpactSequence", "ImpactDirector", 
 @dataclass
 class ImpactEvent:
     """Everything about one hit that the impact frames react to."""
-    kind: str                           # "empowered_punch" (meteor comes in IF-3)
+    kind: str                           # "empowered_punch" or "meteor"
     contact: tuple[float, float]        # where the hit landed, in screen (view) pixels
     direction: tuple[float, float]      # unit vector of the blow
     damage: float                       # including the wall slam bonus if one is coming
@@ -64,6 +70,9 @@ class Beat:
     ticks: int
     image: pygame.Surface | None = None   # None until drawn (and always None for `return`)
     render_ms: float = 0.0
+    start: int = 0                        # world tick it starts showing on
+    lum: float = 0.0                      # measured brightness (flash safety)
+    swapped: str = ""                     # what it was before flash safety changed it
 
     @property
     def still(self) -> bool:
@@ -74,7 +83,7 @@ class ImpactSequence:
     """Plays the beats tick by tick. The world is frozen during the still beats."""
 
     def __init__(self, event: ImpactEvent, beats: list[Beat], renderer: ImpactRenderer,
-                 tier: int, raw_tier: int, score: float) -> None:
+                 tier: int, raw_tier: int, score: float, tracker: FlashTracker | None = None) -> None:
         self.event = event
         self.beats = beats
         self.renderer = renderer
@@ -85,6 +94,8 @@ class ImpactSequence:
         self.ticks = 0
         self.return_started = False
         self._rest_this_frame = False     # the hit's frame already drew `dark`: draw nothing more
+        self.tracker = tracker or FlashTracker()
+        self.flashes = 0                  # most flashes in any second so far (F1 overlay)
 
     # --- playing --------------------------------------------------------------------
     @property
@@ -139,9 +150,29 @@ class ImpactSequence:
 
     # --- drawing the beats one per frame ---------------------------------------------
     def _render(self, beat: Beat) -> None:
+        """Draw a beat, measure it, and keep it within the flash limit."""
         t0 = time.perf_counter()
         beat.image = self.renderer.render(beat.name)
+        beat.lum = luminance(beat.image)
+        if self.tracker.would_exceed(beat.start, beat.lum) and beat.name in ("negative", "ink"):
+            beat.swapped, beat.name = beat.name, "tint"
+            beat.image = self.renderer.render("tint")
+            beat.lum = luminance(beat.image)
+        if self.tracker.would_exceed(beat.start, beat.lum):
+            prev = self._previous_image(beat)             # hold the last picture instead
+            beat.swapped = beat.swapped or beat.name
+            beat.name = "hold"
+            beat.image, beat.lum = prev
+        self.tracker.add(beat.start, beat.lum)
+        self.flashes = max(self.flashes, self.tracker.flashes())
         beat.render_ms = (time.perf_counter() - t0) * 1000
+
+    def _previous_image(self, beat: Beat) -> tuple[pygame.Surface, float]:
+        i = self.beats.index(beat)
+        for b in reversed(self.beats[:i]):
+            if b.image is not None:
+                return b.image, b.lum
+        return self.renderer.layers.scene, luminance(self.renderer.layers.scene)
 
     def prepare(self) -> None:
         """Called once per rendered frame: make sure the beat on screen is drawn; if it
@@ -211,16 +242,41 @@ class ImpactDirector:
         return tier, raw, score
 
     @staticmethod
-    def recipe(tier: int) -> tuple[tuple[str, int], ...]:
-        return IMP["recipes"][tier]
+    def recipe(kind: str, tier: int, reduced: bool = False) -> list[tuple[str, int]]:
+        """The beats for this attack and tier. Reduce flashing turns negative and ink into
+        tint (two tints in a row become one longer tint)."""
+        beats = list(IMP["meteor_recipes" if kind == "meteor" else "recipes"][tier])
+        if not reduced:
+            return beats
+        out: list[tuple[str, int]] = []
+        for name, ticks in beats:
+            name = "tint" if name in ("negative", "ink") else name
+            if out and out[-1][0] == name:
+                out[-1] = (name, out[-1][1] + ticks)
+            else:
+                out.append((name, ticks))
+        return out
 
 
-def build_sequence(event: ImpactEvent, layers: Layers, tier: int, raw_tier: int, score: float) -> ImpactSequence:
+def build_sequence(event: ImpactEvent, layers: Layers, tier: int, raw_tier: int, score: float,
+                   tracker: FlashTracker | None = None, now: int = 0, reduced: bool = False) -> ImpactSequence:
     """Plan the beats for this tier and draw the first one (`dark`) right away; the rest
-    are drawn by ImpactSequence.prepare(), one per rendered frame."""
-    renderer = ImpactRenderer(event, layers, tier)
-    beats = [Beat(name, ticks) for name, ticks in ImpactDirector.recipe(tier)]
-    seq = ImpactSequence(event, beats, renderer, tier, raw_tier, score)
+    are drawn by ImpactSequence.prepare(), one per rendered frame. `now` is the world tick
+    the sequence starts on (for the flash history)."""
+    tracker = tracker or FlashTracker()
+    renderer = ImpactRenderer(event, layers, tier, reduced)
+    beats = []
+    start = now
+    for name, ticks in ImpactDirector.recipe(event.kind, tier, reduced):
+        beats.append(Beat(name, ticks, start=start))
+        start += ticks
+    # The flash history: forget what an interrupted sequence still planned, then the normal
+    # picture just before the hit, and the normal picture again when `return` starts.
+    tracker.truncate(now)
+    normal = luminance(layers.scene)
+    tracker.add(now - 1, normal)
+    tracker.add(beats[-1].start, normal)
+    seq = ImpactSequence(event, beats, renderer, tier, raw_tier, score, tracker)
     seq.prepare()
     seq._rest_this_frame = True           # capture + dark already cost this frame enough
     return seq

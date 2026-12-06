@@ -1,4 +1,4 @@
-"""Player settings: volume, screen shake and key bindings, kept in settings.json.
+"""Player settings: volume, screen shake, reduce flashing and key bindings (settings.json).
 
 Separate from the save file on purpose: starting a new game keeps your settings.
 Only the keyboard keys of the actions in config.REBINDABLE can be changed; the mouse
@@ -21,6 +21,7 @@ def default_keys() -> dict[str, list[int]]:
 class Settings:
     volume: float = C.DEFAULT_VOLUME
     screen_shake: bool = True
+    reduce_flashing: bool = False
     keys: dict[str, list[int]] = field(default_factory=default_keys)
 
     def bindings(self) -> dict[str, tuple[int, ...]]:
@@ -48,7 +49,8 @@ class Settings:
 
     # --- file ----------------------------------------------------------------------
     def write(self, path: str = C.SETTINGS_FILE) -> None:
-        data = {"volume": round(self.volume, 2), "screen_shake": self.screen_shake, "keys": self.keys}
+        data = {"volume": round(self.volume, 2), "screen_shake": self.screen_shake,
+                "reduce_flashing": self.reduce_flashing, "keys": self.keys}
         tmp = path + ".tmp"
         try:
             with open(tmp, "w", encoding="utf-8") as f:
@@ -67,6 +69,7 @@ class Settings:
             return s
         s.volume = min(1.0, max(0.0, float(data.get("volume", s.volume))))
         s.screen_shake = bool(data.get("screen_shake", True))
+        s.reduce_flashing = bool(data.get("reduce_flashing", False))
         for action, keys in data.get("keys", {}).items():
             if action in s.keys and isinstance(keys, list) and keys and all(isinstance(k, int) for k in keys):
                 s.keys[action] = keys

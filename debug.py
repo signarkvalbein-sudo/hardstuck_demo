@@ -169,10 +169,13 @@ class DebugOverlay:
         why = [f"dmg {ev.damage:.0f}", f"targets {len(ev.targets)}"]
         why += ["wall slam"] * ev.wall_slam + ["kill"] * ev.kill
         fatigue = f" (fatigue, was {seq.raw_tier})" if seq.fatigued else ""
-        renders = " ".join(f"{b.name} {b.render_ms:.1f}" for b in seq.beats if b.still)
-        return [f"impact: tier {seq.tier}{fatigue}   score {seq.score:.2f} ({', '.join(why)})"
+        renders = " ".join(f"{b.name}{'<-' + b.swapped if b.swapped else ''} {b.render_ms:.1f}"
+                           for b in seq.beats if b.still)
+        reduced = "   reduce flashing" if world.reduce_flashing else ""
+        return [f"impact: {ev.kind} tier {seq.tier}{fatigue}   score {seq.score:.2f} ({', '.join(why)})"
                 f"   {name}   {seq.total * 1000 // C.UPDATE_HZ} ms",
-                f"  render ms: {renders}   (max {seq.max_render_ms:.1f})"]
+                f"  render ms: {renders}   (max {seq.max_render_ms:.1f})",
+                f"  flashes (any 1 s): {seq.flashes} / {C.IMPACT['max_flashes_per_second']}{reduced}"]
 
     def _draw_panel(self, view: pygame.Surface, lines: list[str]) -> None:
         rendered = [self._font.render(line, True, C.COLOR_DEBUG_TEXT) for line in lines]

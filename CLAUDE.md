@@ -47,6 +47,8 @@ Run: `python -m venv .venv`, `pip install -r requirements.txt`, then `python mai
   built 2026-12-06, not yet accepted.
 - Stage 8 (title, pause, settings with key rebinding, controller, placeholder sounds,
   credits, direction signs): built 2026-12-06, not yet accepted.
-- Next: IF-3 (meteor impact frames, flash safety) and IF-4 (polish).
+- IF-3 (meteor impact frames, flash limiter, Reduce flashing): built 2026-12-06, not yet
+  accepted. Next: IF-4 (polish, sound hooks for the beats).
+- Sounds: files in `assets/sounds/` (see its README); missing files are silent.
 - The user gave permission (2026-12-06) to build through the stages without waiting for
   approval and to collect questions in a list instead; see the commit messages.

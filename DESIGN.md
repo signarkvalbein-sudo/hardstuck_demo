@@ -263,6 +263,23 @@ the right stick moves the aim. New direction signs in the Crossroads, the Tower 
 the Long Hall, and a new-game banner pointing at the pause hint. Checks: 30/30 Stage 8
 checks, the real main loop driven by scripted key presses (title → game → pause → quit).
 
+**Impact frames IF-3 — Meteor Strike and flash safety** (built 2026-12-06, not yet
+accepted). A Meteor Strike that hits at least one enemy raises an ImpactEvent (kind
+`meteor`); one that hits nothing just lands with the old freeze and white flash. The meteor
+recipe is longer (617 ms, 700 ms at tier 3), its lines are a radial burst around the landing
+point (mostly from above), every beat has a shockwave ring (ink, white in the negative, pale
+in the tint) and the tint is orange. `combat/flash_safety.py` measures every beat when it is
+drawn (relative luminance of `transform.average_color`) and keeps a rolling history across
+sequences; a beat that would make more than 3 flashes in any second is redrawn as tint, or
+the previous picture is held. The meteor's plain white flash goes through the same limiter.
+Reduce flashing (settings, `settings.json`) turns negative and ink into tint, paper into
+mid-grey and skips the white flash. F1 shows the kind, any swapped beats (`tint<-negative`)
+and the flash count. Checks: 18/18 (meteor on 3 enemies, on nothing, six rapid impacts stay
+at 3, Reduce flashing at most 1 flash and no picture above 0.5 luminance).
+
+Sounds: placeholders are off now (`PLACEHOLDER_SOUNDS`); real files go in `assets/sounds/`
+(list in `assets/sounds/README.md`), and a missing file is silent.
+
 ## Decisions (made where the brief was open)
 
 - Rocket Punch works in the air (Sjef, Stage 1), so the "needs the cancel" gap is
@@ -396,8 +413,8 @@ checks, the real main loop driven by scripted key presses (title → game → pa
   25 %, so a no-damage run means backing off from the smash.
 - Stage 8: Esc pauses instead of quitting; quitting saves. The pause menu shows a hint
   towards the next goal, so a new player is never fully stuck. Only keyboard keys can be
-  rebound (mouse and controller buttons are set in `config.py`). "Reduce flashing" is left
-  for IF-3, which is about flash safety.
+  rebound (mouse and controller buttons are set in `config.py`). "Reduce flashing" came with
+  IF-3.
 - The HUD (masks, overhealth, currency) started in Stage 3 because the overhealth
   test needs it; Stage 4 adds cooldown icons and the empowered timer.
 
@@ -419,7 +436,7 @@ checks, the real main loop driven by scripted key presses (title → game → pa
   ground; a slope with air under it (an overhang) is not supported.
 - On Mac keyboards F1 may need Fn+F1.
 - The boss arena has no spawn marker; the fuzz test drops you in at a fixed spot.
-- The sounds are placeholders (simple synthesized blips and noise).
+- No real sound files yet: the game is silent until they are added to `assets/sounds/`.
 - Signs in the rooms name the default keys; they don't change when you rebind.
 - The controller layout is the Xbox one as SDL reports it on Windows; other pads may
   number their buttons differently (change `PAD_BUTTONS` in `config.py`).

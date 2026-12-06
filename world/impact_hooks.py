@@ -17,13 +17,27 @@ if TYPE_CHECKING:
 
 
 class ImpactMixin:
-    def start_impact(self: World, event: ImpactEvent) -> None:
-        """Ask the director for a tier, capture the frame in layers and start the sequence."""
+    def start_impact(self: World, event: ImpactEvent) -> bool:
+        """Ask the director for a tier, capture the frame in layers and start the sequence.
+        Returns True if a sequence started."""
         plan = self.impact_director.plan(event, self.ticks, self.impact)
         if plan is None:
-            return
-        self.impact = self.last_impact = build_sequence(event, self._capture_layers(), *plan)
+            return False
+        self.impact = self.last_impact = build_sequence(
+            event, self._capture_layers(), *plan, tracker=self.flash_tracker, now=self.ticks,
+            reduced=self.reduce_flashing)
         self.player.impact_cancel.start(C.IMPACT["cancel_window"])
+        return True
+
+    def start_screen_flash(self: World, seconds: float) -> None:
+        """A plain full-screen white flash (meteor landing without a sequence): counted by the
+        flash limiter, skipped with Reduce flashing or when it would break the limit."""
+        tracker, imp = self.flash_tracker, C.IMPACT
+        if self.reduce_flashing or tracker.would_exceed(self.ticks, imp["screen_flash_luminance"]):
+            return
+        tracker.add(self.ticks, imp["screen_flash_luminance"])
+        tracker.add(self.ticks + round(seconds * C.UPDATE_HZ), imp["normal_luminance"])
+        self.screen_flash.start(seconds)
 
     def _world_time_scale(self: World) -> float:
         """Advance the return beat; the world (not the player) runs this much slower."""

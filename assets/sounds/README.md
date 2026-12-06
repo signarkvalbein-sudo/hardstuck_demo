@@ -1,0 +1,46 @@
+# Sounds
+
+Put one file per sound here, named exactly as below: `<name>.wav` or `<name>.ogg`.
+A missing file is simply silent. Format: WAV (16-bit PCM) or OGG Vorbis, 44.1 kHz,
+mono or stereo. Keep them short and trimmed (no silence at the start), and normalise
+them to about -1 dB peak; the game sets each sound's volume (`config.SOUNDS`, last number).
+
+| File name | When it plays |
+|---|---|
+| `jump` | every jump |
+| `land` | landing from a fall (louder when faster) |
+| `charge_full` | the punch reaches full charge (the 'click') |
+| `punch` | Rocket Punch released |
+| `hit` | any attack hits an enemy (louder for bigger damage) |
+| `wall_slam` | an enemy is knocked into a wall |
+| `wall_hit` | your punch hits a wall |
+| `jump_cancel` | punch jump cancel |
+| `slam_start` | Seismic Slam take-off |
+| `slam_land` | Seismic Slam landing |
+| `slam_cancel` | slam cancel |
+| `bhop` | bhop slam |
+| `slide` | starting a slope slide |
+| `cannon` | Hand Cannon shot |
+| `block_start` | raising Power Block |
+| `block_hit` | blocking a hit |
+| `empowered` | becoming Empowered |
+| `hurt` | the player takes damage |
+| `enemy_die` | an enemy dies |
+| `pickup` | picking up a shard |
+| `shoot` | a flyer shoots |
+| `heavy_smash` | the heavy enemy's big attack |
+| `boss_smash` | Bellwarden: Bell Smash |
+| `boss_quake` | Bellwarden: Bell Quake |
+| `boss_charge` | Bellwarden: charge starts |
+| `boss_wall` | Bellwarden crashes into the wall |
+| `boss_roar` | Bellwarden: phase 2 roar |
+| `meteor_rise` | Meteor Strike take-off |
+| `meteor_land` | Meteor Strike landing |
+| `break_wall` | a breakable wall breaks |
+| `bench` | resting at a bench |
+| `altar` | taking an ability at an altar |
+| `door` | walking into the next room |
+| `die` | the player dies |
+| `menu_move` | moving through a menu |
+| `menu_confirm` | choosing in a menu |
+| `gate` | the boss gate shuts or opens |

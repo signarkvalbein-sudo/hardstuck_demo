@@ -1,4 +1,4 @@
-"""Settings: volume, screen shake on/off, and changing the keyboard keys.
+"""Settings: volume, screen shake on/off, reduce flashing, and changing the keyboard keys.
 
 To change a key: choose the action, press SPACE, then press the new key (ESC cancels).
 If another action already used that key, the two swap. Every change is applied at once
@@ -23,7 +23,7 @@ PAD_LINE = "Controller:  A jump   X punch   RB slam   LB/LT block   RT cannon   
 class SettingsMenu:
     def __init__(self, settings: Settings, apply: Callable[[], None], inp) -> None:
         self.settings, self.apply, self.inp = settings, apply, inp
-        self.rows = ["volume", "shake", *C.REBINDABLE, "reset", "back"]
+        self.rows = ["volume", "shake", "flashing", *C.REBINDABLE, "reset", "back"]
         self.choice = 0
         self.waiting: str | None = None      # the action waiting for its new key
         self.closed = False
@@ -48,6 +48,9 @@ class SettingsMenu:
             self._changed()
         elif row == "shake" and (side or "confirm" in pressed):
             s.screen_shake = not s.screen_shake
+            self._changed()
+        elif row == "flashing" and (side or "confirm" in pressed):
+            s.reduce_flashing = not s.reduce_flashing
             self._changed()
         elif "confirm" in pressed:
             if row in C.REBINDABLE:
@@ -81,6 +84,8 @@ class SettingsMenu:
             return f"<  {round(s.volume * 100)} %  >"
         if row == "shake":
             return "on" if s.screen_shake else "off"
+        if row == "flashing":
+            return "on" if s.reduce_flashing else "off"
         if row in C.REBINDABLE:
             if row == self.waiting:
                 return "press a key...  (ESC cancels)"
@@ -90,7 +95,7 @@ class SettingsMenu:
         return ""
 
     def _label(self, row: str) -> str:
-        return {"volume": "Volume", "shake": "Screen shake", "reset": "Reset keys to default",
+        return {"volume": "Volume", "shake": "Screen shake", "flashing": "Reduce flashing", "reset": "Reset keys to default",
                 "back": "Back"}.get(row, C.ACTION_NAMES.get(row, row))
 
     def draw(self, view: pygame.Surface) -> None:
@@ -99,7 +104,7 @@ class SettingsMenu:
         text(view, "Settings", 30, C.COLOR_MENU_TEXT, (cx, 52))
         pygame.draw.line(view, C.COLOR_MENU_LINE, (cx - 140, 76), (cx + 140, 76), 1)
         for i, row in enumerate(self.rows):
-            y = TOP + i * ROW_GAP + (10 if i >= 2 else 0) + (10 if i >= 2 + len(C.REBINDABLE) else 0)
+            y = TOP + i * ROW_GAP + (10 if i >= 3 else 0) + (10 if i >= 3 + len(C.REBINDABLE) else 0)
             on = i == self.choice
             color = C.COLOR_MENU_TEXT if on else C.COLOR_MENU_DIM
             value = self._value(row)

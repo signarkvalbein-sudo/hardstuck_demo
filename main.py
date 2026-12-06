@@ -93,6 +93,7 @@ def main() -> None:
         sfx.set_volume(settings.volume)
         if world is not None:
             world.camera.shake_scale = 1.0 if settings.screen_shake else 0.0
+            world.reduce_flashing = settings.reduce_flashing
         settings.write()
 
     def open_title() -> TitleScreen:
