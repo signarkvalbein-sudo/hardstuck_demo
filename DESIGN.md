@@ -163,8 +163,8 @@ shafts, fog, vignette and a hurt vignette. Particles split into a solid pass (du
 rocks, black ink blobs on hits) and an additive light pass (sparks, rings, streaks),
 plus slow motes on three depths. All sprites are built when the world loads.
 
-**Impact frames IF-1 — freeze, capture and two beats** (from "Impact Frames — Research &
-Build Instructions"). `combat/impact_frames.py` holds `ImpactEvent`, `Beat`,
+**Impact frames IF-1 — freeze, capture and two beats** (accepted 2026-12-06; from
+"Impact Frames — Research & Build Instructions", now `docs/4-...pdf`). `combat/impact_frames.py` holds `ImpactEvent`, `Beat`,
 `ImpactSequence`, `ImpactRenderer` and `build_sequence()`. When an Empowered punch
 connects, combat collects the target and everything its splash hit into one event, the
 world draws the current frame once as three layers (`scene`, `actors`, `terrain`), and
