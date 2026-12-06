@@ -1,8 +1,8 @@
 name: Test Room
 area: 1
-label: 2 23 A/D run   SPACE jump   hold J, release: Rocket Punch
-label: 2 24 K: Seismic Slam towards the pointer   U / left click: Hand Cannon
-label: 2 25 hold L / right click: Power Block   F1 debug   R respawn + reset enemies
+label: 2 23 A/D run   SPACE jump   hold right click, release: Rocket Punch
+label: 2 24 Left Shift: Seismic Slam towards the pointer   U / left click: Hand Cannon
+label: 2 25 hold E: Power Block   F1 debug   R respawn + reset enemies
 label: 15 26 10-tile gap: punch
 label: 38 25 18-tile gap:
 label: 38 26 punch + jump cancel
@@ -14,7 +14,7 @@ label: 111 26 stairs
 label: 122 21 heavy: block its smash to get Empowered
 label: 128 22 17-tile ledge:
 label: 128 23 jump, aim straight up, K,
-label: 128 24 J during the rise = slam cancel
+label: 128 24 punch during the rise = slam cancel
 label: 149 9 made it
 ---
 #############################################################################################################################################################
