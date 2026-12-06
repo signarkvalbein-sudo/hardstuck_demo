@@ -5,3 +5,6 @@ __pycache__/
 save.json
 save.json.tmp
 settings.json
+
+# test screenshots
+/*.png
