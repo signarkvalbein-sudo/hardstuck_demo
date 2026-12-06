@@ -181,6 +181,36 @@ class Enemy:
             else:
                 self._after_knockback()
 
+    def predict_wall_slam(self, room: TileGrid, dt: float = 1.0 / C.UPDATE_HZ,
+                          max_time: float = 1.5) -> tuple[float, float, int] | None:
+        """Where the current knockback will slam into a wall (x, y, direction), or None.
+        Runs the same steps as _update_knockback on a copy of the body, so impact frames
+        can show wall cracks at the moment of the hit, before the flight happens."""
+        if self.state is not EnemyState.KNOCKBACK:
+            return None
+        b = Body(self.body.x, self.body.y, self.body.w, self.body.h, self.body.vx, self.body.vy)
+        knock = self.knock.left
+        for _ in range(int(max_time / dt)):
+            knock -= dt
+            if not self.FLYING:
+                b.vy = min(b.vy + C.GRAVITY * dt, C.MAX_FALL_SPEED)
+            b.vx -= math.copysign(min(abs(b.vx), C.KNOCKBACK_DRAG * dt), b.vx)
+            if self.FLYING:
+                b.vy -= math.copysign(min(abs(b.vy), C.KNOCKBACK_DRAG * dt), b.vy)
+            speed = b.vx
+            result = move_and_collide(b, b.vx * dt, b.vy * dt, room)
+            if result.hit_floor or result.hit_ceiling:
+                b.vy = 0.0
+            on_ground = touching_ground(b, room, snap=b.vy >= 0)
+            if result.hit_x:
+                b.vx = 0.0
+                if abs(speed) >= C.WALL_SLAM_MIN_SPEED:
+                    direction = 1 if speed > 0 else -1
+                    return (b.x + b.w if direction > 0 else b.x), b.y + b.h / 2, direction
+            if knock <= 1e-9 and (on_ground or self.FLYING):
+                return None
+        return None
+
     def _update_stunned(self, dt: float) -> None:
         b = self.body
         if not self.FLYING:

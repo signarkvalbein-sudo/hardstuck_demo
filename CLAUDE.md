@@ -36,7 +36,8 @@ Run: `python -m venv .venv`, `pip install -r requirements.txt`, then `python mai
   slam momentum, punches that follow slopes, the quake wave, Hand Cannon pellets with
   damage falloff, 20 s Empowered, a 5 s block that damage doesn't cancel, and a soft
   hurt vignette.
-- Impact frames IF-1: accepted (2026-12-06). Next is IF-2 (the negative, ink, tint and
-  return beats; speed lines; wall cracks; zoom; ImpactDirector with tiers and fatigue;
-  render one beat per frame). It hasn't been planned yet: start with the plan.
+- Impact frames IF-1: accepted (2026-12-06). IF-2 (full punch recipe, tiers, fatigue,
+  wall cracks, zoom, return with time ramp, one beat per frame): built 2026-12-06 on the
+  Windows desktop, not yet accepted. IF-3 needs Meteor Strike (Stage 7) and a settings
+  screen, so it comes after Stage 7.
 - Next main stages: 6 (world), 7 (Meteor Strike + boss), 8 (polish).

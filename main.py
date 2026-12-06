@@ -73,6 +73,8 @@ def main() -> None:
             break
         if "debug" in inp.frame_pressed:
             debug.toggle()
+        if "debug_empower" in inp.frame_pressed:
+            world.debug_empower = not world.debug_empower
 
         while acc >= STEP:
             if world.frozen():
@@ -88,7 +90,9 @@ def main() -> None:
             ups, steps, ups_timer = steps, 0, ups_timer - 1.0
 
         world.draw(view)
-        debug.draw(view, world, clock.get_fps(), ups)
+        # get_rawtime: ms the previous frame spent working (updates + drawing), without the
+        # wait for the frame cap. A spike here is a visible hitch.
+        debug.draw(view, world, clock.get_fps(), ups, clock.get_rawtime())
         present(view)
     pygame.quit()
 

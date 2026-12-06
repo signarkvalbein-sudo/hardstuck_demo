@@ -11,7 +11,7 @@ import pygame
 
 import config as C
 from combat.damage import Crack, DamageNumber, Pellet, fire_cannon, resolve_combat, wall_slam
-from combat.impact_frames import ImpactEvent, ImpactSequence, Layers, build_sequence
+from combat.impact_frames import ImpactDirector, ImpactEvent, ImpactSequence, Layers, build_sequence
 from combat.quake import QuakeWave, floor_at
 from core.camera import Camera
 from core.input import Input
@@ -23,6 +23,7 @@ from render.art import draw_player, player_glows, prepare_player_sprites
 from render.art_enemies import (draw_crack, draw_enemy, draw_pickup, draw_projectile, enemy_glows,
                                  prepare_enemy_sprites, projectile_glow)
 from render.effects import draw_pellet, draw_quake, prepare_effect_sprites, quake_glow
+from render.impact_draw import draw_return_bloom
 from render.layers import RoomLayers
 from render.lighting import Lighting
 from render.palettes import palette
@@ -59,8 +60,11 @@ class World:
         self.cracks: list[Crack] = []
         self.quakes: list[QuakeWave] = []    # slam waves running along the floor
         self.pellets: list[Pellet] = []      # Hand Cannon pellets in flight
-        self.impact: ImpactSequence | None = None       # impact frames playing (world frozen)
+        self.impact: ImpactSequence | None = None       # impact frames playing
         self.last_impact: ImpactSequence | None = None  # for the F1 overlay
+        self.impact_director = ImpactDirector()
+        self.ticks = 0                       # every fixed step, frozen or not (impact fatigue clock)
+        self.debug_empower = False           # F2 test aid: the player stays Empowered
         self.reset_enemies()
         self._snap_camera()
 
@@ -84,24 +88,39 @@ class World:
 
     # --- freezing: hit-stop and impact frames -------------------------------------------
     def frozen(self) -> bool:
-        """True while hit-stop or an impact sequence holds the world still."""
-        return self.hitstop.ticks > 0 or self.impact is not None
+        """True while hit-stop or the still beats of an impact sequence hold the world."""
+        return self.hitstop.ticks > 0 or (self.impact is not None and self.impact.frozen)
 
     def tick_frozen(self) -> None:
-        """One fixed step while frozen: count down; Input keeps any presses for later."""
+        """One fixed step while frozen: count down; Input keeps any presses for later.
+        (A hit-stop during the return beat pauses the return too.)"""
+        self.ticks += 1
         if self.hitstop.ticks > 0:
             self.hitstop.ticks -= 1
-        if self.impact is not None:
+        if self.impact is not None and self.impact.frozen:
             self.impact.tick()
-            if self.impact.done:
-                self.impact = None
+            if self.impact.in_return and not self.impact.return_started:
+                self.impact.return_started = True
+                self.camera.add_shake(C.IMPACT["shake"][self.impact.tier])
 
     def start_impact(self, event: ImpactEvent) -> None:
-        """Capture the current frame in layers and start playing impact frames."""
-        if not C.IMPACT["enabled"] or not event.targets:
+        """Ask the director for a tier, capture the frame in layers and start the sequence."""
+        plan = self.impact_director.plan(event, self.ticks, self.impact)
+        if plan is None:
             return
-        self.impact = self.last_impact = build_sequence(event, self._capture_layers())
+        self.impact = self.last_impact = build_sequence(event, self._capture_layers(), *plan)
         self.player.impact_cancel.start(C.IMPACT["cancel_window"])
+
+    def _world_time_scale(self) -> float:
+        """Advance the return beat; the world (not the player) runs this much slower."""
+        seq = self.impact
+        if seq is None or not seq.in_return:
+            return 1.0
+        scale = seq.time_scale()
+        seq.tick()
+        if seq.done:
+            self.impact = None
+        return scale
 
     def _capture_layers(self) -> Layers:
         ox, oy = self.camera.offset
@@ -117,21 +136,29 @@ class World:
 
     # --- update ------------------------------------------------------------------------
     def update(self, dt: float) -> None:
+        """One fixed step. `dt` moves the player; `wdt` (slower during an impact's return
+        beat) moves everything else."""
+        self.ticks += 1
+        wdt = dt * self._world_time_scale()
         if self.input.pressed("reset"):
             self.respawn()
         p = self.player
+        if self.debug_empower:              # F2 test mode: Empowered, no punch cooldown
+            if not p.empowered.active:
+                p.empowered.start(C.EMPOWER_TIME)
+            p.punch_cd.clear()
         mx, my = self.input.mouse_view
         p.aim = (mx + self.camera.x, my + self.camera.y)   # pointer in world coordinates
         p.update(dt, self.input, self.room)
         self._handle_player_events()
 
         for enemy in self.enemies:
-            enemy.update(dt, p, self.room)
+            enemy.update(wdt, p, self.room)
             while enemy.events:
                 self._on_enemy_event(enemy, enemy.events.pop(0))
         for proj in self.projectiles:
-            proj.update(dt, self.room)
-        self._update_attacks(dt)
+            proj.update(wdt, self.room)
+        self._update_attacks(wdt)
 
         resolve_combat(self)
         self._handle_player_events()        # combat can make the player emit "hurt"
@@ -140,7 +167,7 @@ class World:
                 self._on_enemy_event(enemy, enemy.events.pop(0))
 
         for pickup in self.pickups:
-            pickup.update(dt, self.room, p)
+            pickup.update(wdt, self.room, p)
             if pickup.collected:
                 self.currency += 1
                 self.particles.ring(*p.center, 6, 14, 0.12, color=C.COLOR_PICKUP)
@@ -161,16 +188,16 @@ class World:
 
         cx, cy = p.center
         self.camera.update(dt, cx, cy, p.facing, self.room.pixel_w, self.room.pixel_h)
-        self.particles.update(dt)
-        self.motes.update(dt)
+        self.particles.update(wdt)
+        self.motes.update(wdt)
         self.hurt_dim.tick(dt)
-        self.time += dt
+        self.time += wdt
         for item in self.damage_numbers:
-            item.life -= dt
-            item.y -= 40 * dt
+            item.life -= wdt
+            item.y -= 40 * wdt
         self.damage_numbers = [d for d in self.damage_numbers if d.life > 0]
         for crack in self.cracks:
-            crack.life -= dt
+            crack.life -= wdt
         self.cracks = [c for c in self.cracks if c.life > 0]
 
     def _update_attacks(self, dt: float) -> None:
@@ -275,12 +302,17 @@ class World:
     def draw(self, view: pygame.Surface) -> None:
         """The scene, then the aim indicator and HUD. While impact frames play, their
         current beat image replaces the whole picture."""
-        beat = self.impact.current() if self.impact is not None else None
-        if beat is not None:
-            view.blit(beat.image, (0, 0))
-            return
+        seq = self.impact
+        if seq is not None:
+            seq.prepare()                   # draws at most one beat image per frame
+            beat = seq.current()
+            if beat is not None and beat.still and beat.image is not None:
+                view.blit(beat.image, (0, 0))
+                return
         ox, oy = self.camera.offset
         self._draw_scene(view, ox, oy)
+        if seq is not None and seq.in_return:
+            draw_return_bloom(view, seq.event, seq.tier, seq.return_progress, (ox, oy))
         draw_aim(view, self.player, self.room, self.input.mouse_view, ox, oy)
         self.hud.draw(view, self.player, self.currency)
 

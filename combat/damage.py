@@ -131,11 +131,24 @@ def _player_attacks(world: World) -> None:
 
 
 def _raise_impact(world: World, box: Hitbox, targets: list[Enemy], contact: tuple[float, float]) -> None:
-    """An Empowered punch connected: play impact frames (combat/impact_frames.py)."""
+    """An Empowered punch connected: play impact frames (combat/impact_frames.py).
+    The knockback has just started, so we look ahead to see if it ends in a wall slam
+    (cracks + a higher tier) and whether that slam's bonus damage kills."""
     ox, oy = world.camera.offset
+    damage = box.damage
+    kill = any(t.dying or t.dead for t in targets)
+    wall_point = None
+    for target in targets:
+        slam = target.predict_wall_slam(world.room)
+        if slam is not None:
+            wall_point = (slam[0] - ox, slam[1] - oy)
+            damage += C.WALL_SLAM_DAMAGE
+            kill = kill or target.hp - C.WALL_SLAM_DAMAGE <= 0
+            break
     world.start_impact(ImpactEvent(
-        "empowered_punch", (contact[0] - ox, contact[1] - oy), (world.player.facing, 0.0), box.damage,
-        targets, kill=any(t.dying or t.dead for t in targets), seed=random.getrandbits(32)))
+        "empowered_punch", (contact[0] - ox, contact[1] - oy), (world.player.facing, 0.0), damage,
+        targets, wall_slam=wall_point is not None, wall_point=wall_point, kill=kill,
+        seed=random.getrandbits(32), camera=(ox, oy)))
 
 
 def _splash(world: World, box: Hitbox, target: Enemy, kvx: float, kvy: float) -> list[Enemy]:

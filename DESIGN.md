@@ -8,7 +8,8 @@ of the important ones.
 ## How to run
 
 ```
-.venv/bin/python main.py
+.venv/bin/python main.py        # Mac
+.venv\Scripts\python main.py    # Windows
 ```
 
 First-time setup (Python 3.11+):
@@ -20,7 +21,8 @@ First-time setup (Python 3.11+):
 
 Controls: A/D run · Space jump (and cancel) · hold J, release: Rocket Punch ·
 K: Seismic Slam towards the mouse pointer · U or left click: Hand Cannon towards
-the pointer · hold L or right click: Power Block · F1 debug · R respawn + reset
+the pointer · hold L or right click: Power Block · F1 debug · F2 test mode (stay
+Empowered, no punch cooldown) · R respawn + reset
 enemies · Esc quit
 
 ## Key numbers
@@ -54,7 +56,9 @@ enemies · Esc quit
 | Knockback drag | 1800 px/s² → a full punch pushes ~10 tiles |
 | Wall slam | impact ≥ 350 px/s: +40 damage, 0.5 s stun (wall within ~9 tiles at full charge) |
 | Slam shockwave | 25 damage, push 260 + lift 380, 1.5 s slow at 50 %, 96 px radius, 40 px high |
-| Impact frames (IF-1) | Empowered punch hit only: dark 6 ticks (frame at 30 %, glow at the hit) → silhouette 10 ticks (ink actors, grey room, star on the hit) = 133 ms, world frozen; jump cancel still allowed 0.15 s after |
+| Impact frames (IF-2) | Empowered punch hit only. Score = damage/100 (+40 if a wall slam is coming) +0.5 per extra target +1 wall slam +1 kill; tier 1 < 1.5 ≤ tier 2 < 3.0 ≤ tier 3; one tier lower if the last sequence started < 1.0 s ago (tier 0) |
+| Impact recipes (ticks) | tier 0: dark 4, sil 8, return 16 (233 ms) · tier 1: dark 6, sil 10, neg 6, return 22 (367 ms) · tier 2: + tint 10, return 26 (483 ms) · tier 3: dark, sil, neg, ink 10, tint 10, return 30 (600 ms) |
+| Impact feel | world frozen during the still beats; zoom ×1.03/1.04/1.07/1.10 by tier; return: shake 0.25–0.65, bloom, world speed = progress^1.5 (player full speed); jump cancel allowed 0.15 s after the freeze |
 | Quake wave | every slam landing: runs forward along the floor at 720 px/s for 288 px (stops at walls and drops, climbs steps ≤ 16 px); 15 damage, slight push 90 + lift 110, 2-tick hit-stop; same attack id as the shockwave (one hit per slam) |
 | Hand Cannon | towards the pointer (any direction); 5 pellets × 6 dmg, ±8° cone, 4 shots, +1 per 0.65 s, 0.22 s between shots; pellets are projectiles (no gravity, 1500 px/s, up to 1600 px): full damage to 288 px (1.5× the old 192 px reach), 50 % to 960 px (5×), then 25 % |
 | Health | 150 points shown as 5 masks of 30 (partly broken masks show); enemy hit = 30; 1.0 s i-frames; 0.2 s HURT knockback |
@@ -90,6 +94,8 @@ enemies · Esc quit
 | Blocked hits | walker contact 7.5, projectile 7.5, heavy smash 25; 4 blocked normal hits = 1 mask and Empowered |
 | Empowered punch | 1680 px/s, 480 px; hit a target + one 48 px away, not one 192 px away |
 | Frame cost (Stage 5, headless) | ~2.3 ms per frame to draw, 0.3 ms per update step; 120 UPS, 144 fps cap reached; world build 0.3 s |
+| Impact frames (IF-2, Windows desktop, headless) | beat render: dark 0.6–1.2, silhouette 6–8, negative ~2, ink 8–10, tint 6–8 ms; worst frame during a sequence 7–10.5 ms (hit frame = capture + dark only) |
+| Impact tiers (scripted) | full punch on one walker in the open: tier 1 (0.80) · full punch into the pillar: wall slam + kill, tier 3 (3.20) · second Empowered hit 0.4 s later: tier 0 (fatigue) · normal punch: none · jump pressed in the freeze: punch jump cancel on the first return tick (900, -500) |
 
 ## Stage log
 
@@ -173,6 +179,21 @@ the sequence plays `dark` then `silhouette` while the world is frozen. `main.py`
 hit-stop and impact frames freeze the same way and key presses wait in the Input
 buffer. F1 shows the beat, tick and render time.
 
+**Impact frames IF-2 — full punch recipe + adaptivity** (built 2026-12-06, not yet
+accepted). The drawing moved to `render/impact_draw.py` (`ImpactRenderer`, `Layers`, lines,
+cracks, zoom, glow); `combat/impact_frames.py` keeps the event, `ImpactSequence`, the new
+`ImpactDirector` (tier score, fatigue, same-tick rule) and `build_sequence()`. New beats:
+`negative` (silhouette inverted, glow, white star), `ink` (the real frame cut at its own
+mid-grey, from grey percentiles of a 96x54 copy), `tint` (duotone near-black → blue-violet),
+and `return` (normal play: shake, bloom, time easing back for the world only). Speed lines
+are thin wedges along the blow with their tips at the contact point; a four-point star sits
+on it. When the hit lands, `Enemy.predict_wall_slam()` runs the knockback ahead on a copy of
+the body; a coming wall slam adds its bonus damage to the score and draws cracks into the
+wall where the enemy will land. Only `dark` is drawn in the hit's frame; the other beats are
+drawn one per rendered frame while earlier ones show. F1 shows tier, score and why, fatigue,
+render ms per beat, frame ms, the 3 s peak and the worst frame during the last impact.
+F2 is a test mode: stay Empowered and no punch cooldown (to test fatigue).
+
 ## Decisions (made where the brief was open)
 
 - Rocket Punch works in the air (Sjef, Stage 1), so the "needs the cancel" gap is
@@ -218,6 +239,17 @@ buffer. F1 shows the beat, tick and render time.
   Empowered punch that plays impact frames opens a 0.15 s window after the freeze in
   which a jump is still a punch jump cancel (capped speed, the -500 hop). Every other
   punch that hits an enemy still can't be cancelled (the Stage 3 rule).
+- Impact `return` slows the world only (Sjef, IF-2): enemies, knockback, projectiles,
+  pickups, particles and damage numbers run at `progress^1.5` speed; the player and camera
+  run at full speed, so the punch jump cancel stays crisp. A hit-stop during `return`
+  (for example the wall slam) pauses the return too.
+- A coming wall slam counts in the tier score with its +40 bonus damage; without it a full
+  punch that wall-slams and kills scores 2.8 (tier 2), and the spec's test expects tier 3.
+- Fatigue below tier 1 gives a short tier 0 (dark, silhouette, return = 233 ms). With the
+  1.5 s punch cooldown two Empowered punches can't land within 1 s in normal play, so F2
+  test mode removes the cooldown.
+- The first beat is drawn in the hit's frame and nothing else that frame; each later frame
+  draws at most one beat (the one on screen first if it is missing).
 - The test-room signs and lamp posts are part of the play layer, so they show as
   faint grey shapes in the silhouette beat.
 - Player hit handling (`take_hit`, `_blocked_hit`) moved to `combat/player_hits.py`
@@ -288,8 +320,10 @@ buffer. F1 shows the beat, tick and render time.
 
 - `entities/abilities.py` is at ~400 lines; the next ability work should move
   something out first (for example the Hand Cannon mixin).
-- Impact beats are rendered in the hit's frame (~8–10 ms here); IF-2 spreads the
-  rendering over several frames.
+- The ink beat thresholds the real frame including the screen vignette, so its corners go
+  solid black in an oval frame. It reads like a manga panel, but may want a vignette-free
+  capture later.
+- `config.py` is past 400 lines (it is only numbers); splitting it would touch every file.
 - The test room uses Area 1 only; switching areas comes with rooms in Stage 6.
 - The Hand Cannon arm doesn't rotate towards the pointer (the shots and aim line do).
 

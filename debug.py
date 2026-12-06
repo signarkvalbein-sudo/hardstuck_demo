@@ -15,16 +15,38 @@ if TYPE_CHECKING:
 
 
 class DebugOverlay:
+    PEAK_WINDOW = 3.0                   # s: the frame-time peak covers this long
+
     def __init__(self) -> None:
         self.visible = False
         self._font: pygame.font.Font | None = None
         self._small: pygame.font.Font | None = None
         self._big: pygame.font.Font | None = None
+        self.frame_ms = 0.0
+        self.peak_ms = 0.0              # worst frame in the window
+        self._peak_age = 0.0
+        self.impact_peak_ms = 0.0       # worst frame while the last impact's still beats played
+        self._impact_seen: object = None
 
     def toggle(self) -> None:
         self.visible = not self.visible
 
-    def draw(self, view: pygame.Surface, world: World, fps: float, ups: int) -> None:
+    def _track_frame_time(self, world: World, ms: float) -> None:
+        """Keep the worst frame time (always, so it's right when F1 is opened)."""
+        self.frame_ms = ms
+        self._peak_age += ms / 1000 if ms else 1 / 144
+        if ms >= self.peak_ms or self._peak_age > self.PEAK_WINDOW:
+            self.peak_ms, self._peak_age = ms, 0.0
+        # Worst frame during the last sequence. get_rawtime reports the frame before, so
+        # the frame that started the sequence (capture + dark beat) is counted too.
+        seq = world.impact
+        if seq is not None:
+            if seq is not self._impact_seen:
+                self._impact_seen, self.impact_peak_ms = seq, 0.0
+            self.impact_peak_ms = max(self.impact_peak_ms, ms)
+
+    def draw(self, view: pygame.Surface, world: World, fps: float, ups: int, frame_ms: float = 0.0) -> None:
+        self._track_frame_time(world, frame_ms)
         if not self.visible:
             return
         if self._font is None:
@@ -90,7 +112,10 @@ class DebugOverlay:
         slope_text = f"downhill {slope[0]:+d}, steep {slope[1]:.2f}" if slope else "-"
         return [
             f"FPS {fps:5.1f}   UPS {ups}   hit-stop {world.hitstop.ticks}   hurt dim {world.hurt_dim.left:4.2f}",
-            self._impact_line(world),
+            f"frame ms {self.frame_ms:4.1f}   peak {self.peak_ms:4.1f} (last {self.PEAK_WINDOW:.0f} s)"
+            f"   during last impact {self.impact_peak_ms:4.1f}"
+            f"   F2 test mode (Empowered, no punch cd): {'ON' if world.debug_empower else 'off'}",
+            *self._impact_lines(world),
             f"STATE  {p.state.name}",
             f"  cancels: {CANCELS[p.state]}",
             f"pos {b.x:7.1f} {b.y:6.1f}   tile {int(p.center[0] // C.TILE)},{int(p.center[1] // C.TILE)}",
@@ -115,15 +140,21 @@ class DebugOverlay:
         ]
 
     @staticmethod
-    def _impact_line(world: World) -> str:
-        """Impact frames: current beat and tick, and how long the beats took to render."""
+    def _impact_lines(world: World) -> list[str]:
+        """Impact frames: tier and why, current beat and tick, render time per beat."""
         seq = world.impact or world.last_impact
         if seq is None:
-            return "impact: -"
+            return ["impact: -"]
         beat = world.impact.current() if world.impact else None
         name = f"{beat.name} {seq.ticks}/{seq.total}" if beat else "done"
-        renders = " ".join(f"{b.name} {b.render_ms:.1f}" for b in seq.beats)
-        return f"impact: {name}   render ms: {renders} (total {seq.render_ms:.1f})"
+        ev = seq.event
+        why = [f"dmg {ev.damage:.0f}", f"targets {len(ev.targets)}"]
+        why += ["wall slam"] * ev.wall_slam + ["kill"] * ev.kill
+        fatigue = f" (fatigue, was {seq.raw_tier})" if seq.fatigued else ""
+        renders = " ".join(f"{b.name} {b.render_ms:.1f}" for b in seq.beats if b.still)
+        return [f"impact: tier {seq.tier}{fatigue}   score {seq.score:.2f} ({', '.join(why)})"
+                f"   {name}   {seq.total * 1000 // C.UPDATE_HZ} ms",
+                f"  render ms: {renders}   (max {seq.max_render_ms:.1f})"]
 
     def _draw_panel(self, view: pygame.Surface, lines: list[str]) -> None:
         rendered = [self._font.render(line, True, C.COLOR_DEBUG_TEXT) for line in lines]

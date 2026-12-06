@@ -382,9 +382,10 @@ COLOR_DEBUG_GRID = (20, 26, 50)
 COLOR_DEBUG_GRID_TEXT = (70, 84, 140)
 COLOR_DEBUG_PREVIEW = (255, 230, 120)
 
-# --- Impact frames (Stage IF-1) ------------------------------------------------------
+# --- Impact frames (Stages IF-1, IF-2) ------------------------------------------------
 # A short burst of stylised ink frames when an Empowered punch connects. The world is
-# frozen while it plays; key presses wait and run on the first tick afterwards.
+# frozen during the still beats; key presses wait and run on the first tick of `return`,
+# where time eases back for the world (the player always runs at full speed).
 IMPACT = {
     "enabled": True,
     "tint": {"empowered_punch": (120, 90, 255)},  # the attack's colour (meteor comes in IF-3)
@@ -393,10 +394,48 @@ IMPACT = {
     "terrain": (206, 200, 190),          # the room as a faint grey shape on the paper
     "dark_level": 0.30,                  # the dark beat: the real frame at 30 % brightness
     "dark_glow_radius": 34,              # small glow growing at the contact point in the dark beat
+    "negative_glow_radius": 70,
+    "tint_glow_radius": 120,
+    "return_glow_radius": {0: 90, 1: 110, 2: 140, 3: 170},  # fading bloom during `return`
     "star_length": 74,                   # four-point star on the contact point: long arms along the blow...
     "star_height": 34,                   # ...shorter arms across it...
     "star_waist": 6,                     # ...and this thick in the middle
-    "beats": {"dark": 6, "silhouette": 10},  # ticks at 120 Hz (50 ms + 83 ms)
+    # Tier score: damage / 100, +0.5 per extra target, +1 wall slam, +1 kill, +1.5 boss.
+    # A wall slam that is going to happen counts its bonus damage (WALL_SLAM_DAMAGE) too.
+    "score": {"damage_div": 100.0, "extra_target": 0.5, "wall_slam": 1.0, "kill": 1.0, "boss": 1.5},
+    "tier_thresholds": (1.5, 3.0),       # tier 1 below 1.5, tier 2 below 3.0, else tier 3
+    "min_seconds_between": 1.0,          # fatigue: a sequence this soon after the last drops a tier
+    # Beats per tier, in 120 Hz ticks. Tier 0 only happens when fatigue lowers tier 1.
+    "recipes": {
+        0: (("dark", 4), ("silhouette", 8), ("return", 16)),                              # 233 ms
+        1: (("dark", 6), ("silhouette", 10), ("negative", 6), ("return", 22)),            # 367 ms
+        2: (("dark", 6), ("silhouette", 10), ("negative", 6), ("tint", 10), ("return", 26)),  # 483 ms
+        3: (("dark", 6), ("silhouette", 10), ("negative", 6), ("ink", 10), ("tint", 10),
+            ("return", 30)),                                                              # 600 ms
+    },
+    "zoom": {0: 1.03, 1: 1.04, 2: 1.07, 3: 1.10},   # punch-in towards the contact point (beats 2-5)
+    "shake": {0: 0.25, 1: 0.35, 2: 0.5, 3: 0.65},   # trauma added when `return` starts
+    "return_ease": 1.5,                  # world speed during return = progress ** this
+    # Speed lines: thin wedges along the blow, tips pointing at the contact point.
+    "lines": {0: 18, 1: 26, 2: 32, 3: 40},
+    "line_far": 1100,                    # px: where the wide end starts (off screen)
+    "line_behind_share": 0.7,            # share coming from behind the hit
+    "line_spread": 120,                  # px: spread across the blow (Gaussian sigma)
+    "line_converge": 0.25,               # tips sit this much closer to the blow's axis
+    "line_gap": (36, 170),               # px between a tip and the contact point
+    "line_width": (1.0, 5.0),            # half width of the wide end
+    # Wall cracks (only when the knockback is going to end in a wall slam).
+    "crack_count": 6,                    # + tier
+    "crack_spread": 1.4,                 # radians either side of "straight into the wall"
+    "crack_segments": (3, 6),
+    "crack_step": (10, 22),
+    # The two real-frame beats.
+    "levels_size": (96, 54),             # small copy used to find grey percentiles
+    "ink_cut_percentile": 0.5,           # two-tone cut at the frame's own mid-grey
+    "tint_black": 0.05,                  # duotone black point...
+    "tint_white": 0.97,                  # ...and white point (percentiles)
+    "tint_floor": (8, 6, 16),            # lifts black to near-black
+    "tint_actor_level": 0.12,            # actors and lines in the tint beat: tint x this
     "cancel_window": 0.15,               # s after the freeze in which a jump still cancels the punch
 }
 
@@ -410,6 +449,7 @@ KEYS = {
     "cannon": (pygame.K_u,),
     "block": (pygame.K_l,),
     "debug": (pygame.K_F1,),
+    "debug_empower": (pygame.K_F2,),     # test mode: stay Empowered, no punch cooldown (see F1)
     "reset": (pygame.K_r,),
     "quit": (pygame.K_ESCAPE,),
 }
