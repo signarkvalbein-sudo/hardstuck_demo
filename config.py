@@ -50,7 +50,7 @@ JUMP_BUFFER_TIME = 0.1       # a jump pressed this early still counts
 COYOTE_TIME = 0.1            # you can still jump this long after walking off a ledge
 
 # --- Rocket Punch --------------------------------------------------------------
-PUNCH_CHARGE_TIME = 1.0      # hold J this long for a full charge
+PUNCH_CHARGE_TIME = 1.0      # hold right click (or J) this long for a full charge
 PUNCH_MIN_DIST = 96.0        # tap distance (this is what makes the uncharged boost work)
 PUNCH_MAX_DIST = 320.0       # full-charge distance
 PUNCH_DASH_SPEED = 1200.0    # gravity is off during the dash
@@ -449,8 +449,8 @@ ALL_ABILITIES = ("punch", "cannon", "slam", "block")
 START_ABILITIES = ("punch", "cannon")  # Seismic Slam and Power Block are found at altars
 ABILITY_NAMES = {"punch": "Rocket Punch", "cannon": "Hand Cannon", "slam": "Seismic Slam",
                  "block": "Power Block"}
-ABILITY_HINTS = {"slam": "K: leap towards the pointer and drive down. J or L while rising: slam cancel",
-                 "block": "hold L or right click: guard the pointer's side. Block 100 damage: Empowered"}
+ABILITY_HINTS = {"slam": "Left Shift: leap towards the pointer and drive down. Punch or L while rising: slam cancel",
+                 "block": "hold L: guard the pointer's side. Block 100 damage: Empowered"}
 PROP_LETTERS = {"=": "bench", "v": "vendor", "!": "altar", "$": "cache"}
 PROP_SIZES = {"bench": (60, 26), "vendor": (40, 62), "altar": (44, 56), "cache": (30, 24)}
 INTERACT_RANGE = 36          # px: how close (horizontally) you must stand to a bench, vendor or altar
@@ -576,7 +576,7 @@ KEYS = {
     "right": (pygame.K_d,),
     "jump": (pygame.K_SPACE,),
     "punch": (pygame.K_j,),
-    "slam": (pygame.K_k,),
+    "slam": (pygame.K_LSHIFT, pygame.K_k),
     "cannon": (pygame.K_u,),
     "block": (pygame.K_l,),
     "debug": (pygame.K_F1,),
@@ -597,5 +597,5 @@ KEYS = {
 # Mouse buttons (1 = left, 2 = middle, 3 = right).
 MOUSE_BUTTONS = {
     "cannon": (1,),
-    "block": (3,),
+    "punch": (3,),                       # right click (J also works)
 }
