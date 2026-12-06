@@ -54,14 +54,23 @@ enemies · Esc quit
 | Knockback drag | 1800 px/s² → a full punch pushes ~10 tiles |
 | Wall slam | impact ≥ 350 px/s: +40 damage, 0.5 s stun (wall within ~9 tiles at full charge) |
 | Slam shockwave | 25 damage, push 260 + lift 380, 1.5 s slow at 50 %, 96 px radius, 40 px high |
-| Hand Cannon | towards the pointer (any direction); 5 pellets × 6 dmg, ±8° cone, 192 px range, 4 shots, +1 per 0.65 s, 0.22 s between shots |
+| Impact frames (IF-1) | Empowered punch hit only: dark 6 ticks (frame at 30 %, glow at the hit) → silhouette 10 ticks (ink actors, grey room, star on the hit) = 133 ms, world frozen; jump cancel still allowed 0.15 s after |
+| Quake wave | every slam landing: runs forward along the floor at 720 px/s for 288 px (stops at walls and drops, climbs steps ≤ 16 px); 15 damage, slight push 90 + lift 110, 2-tick hit-stop; same attack id as the shockwave (one hit per slam) |
+| Hand Cannon | towards the pointer (any direction); 5 pellets × 6 dmg, ±8° cone, 4 shots, +1 per 0.65 s, 0.22 s between shots; pellets are projectiles (no gravity, 1500 px/s, up to 1600 px): full damage to 288 px (1.5× the old 192 px reach), 50 % to 960 px (5×), then 25 % |
 | Health | 150 points shown as 5 masks of 30 (partly broken masks show); enemy hit = 30; 1.0 s i-frames; 0.2 s HURT knockback |
-| Power Block | hold up to 2.5 s, cooldown 4 s after; front = pointer side; front hits take 25 % + 160 px/s shove, 0.25 s grace; 35 % walk |
-| Empowered | 100 blocked damage (before the reduction) → 4 s or until the next punch; punch ×1.4 speed (1680), ×1.5 distance (480), hits all within 64 px of the target |
+| Power Block | hold up to 5 s, cooldown 4 s after; front = pointer side; front hits take 25 % + 160 px/s shove, 0.25 s grace; 35 % walk |
+| Empowered | 100 blocked damage (before the reduction) → 20 s or until the next punch; punch ×1.4 speed (1680), ×1.5 distance (480), hits all within 64 px of the target |
 | Heavy | 250 HP, 56x64, walk 45; winds up 0.8 s when within 110 px; smash 100 dmg, 96 px in front, 80 high; 1.0 s recover; knockback ×0.5; drops 6–9 |
 | Overhealth | +30 per enemy hit by punch/slam, max 150, drains 3/s after 1.5 s; absorbs a whole hit first |
 | Walker | 100 HP; patrol 70; notices at 260 px; 0.45 s telegraph; charge 430 for ≤ 1.2 s; 0.7 s recover; drops 3–5 |
 | Flyer | 60 HP; keeps 160 px to the side and 96 px above; 0.5 s aim; shot every 2 s at 220 px/s; drops 2–4 |
+| Depth bands | far 0.3 · background 0.6 · light shafts 0.8 · play 1.0 · foreground 1.3 (parallax = camera × depth) |
+| Palettes | Area 1 #090a13 … #8191d8, accent #c4d2ff, fog #3c4a8a (Areas 2–3 are in config, used from Stage 6) |
+| Ink art | 3 px outlines; sprites drawn at 2x and smoothly scaled down; characters animate at 10 fps |
+| Light | fog up to alpha 165 (thicker lower down); vignette alpha 190 at the corners; ~1.4 shafts per 1000 px; lamp glow r 92, every 11–18 tiles on long floors |
+| Gauntlet glow | r 30 → 54 while charging, warm orange-red; blue-violet r 44 when Empowered |
+| Hurt vignette | extra edge vignette (alpha 90 in the corners, smooth fade starting 55 % out) that fades over 0.45 s; glows stay bright |
+| Motes | 34 / 18 / 8 at depth 0.6 / 1.0 / 1.3 |
 
 ## Measured (scripted runs of the real player code)
 
@@ -80,6 +89,7 @@ enemies · Esc quit
 | Hand Cannon at max fire rate | runs empty after 0.9 s (refill is almost as fast as the fire interval) |
 | Blocked hits | walker contact 7.5, projectile 7.5, heavy smash 25; 4 blocked normal hits = 1 mask and Empowered |
 | Empowered punch | 1680 px/s, 480 px; hit a target + one 48 px away, not one 192 px away |
+| Frame cost (Stage 5, headless) | ~2.3 ms per frame to draw, 0.3 ms per update step; 120 UPS, 144 fps cap reached; world build 0.3 s |
 
 ## Stage log
 
@@ -136,6 +146,33 @@ second, blue-violet punch trail and burst rings on the group hit, heavy wind-up
 glow and danger zone on the floor. The enemy base class moved to
 `entities/enemy_base.py`.
 
+**Stage 5 — The Hollow Knight look.** Everything is drawn from code. `render/palettes.py`
+turns the brief's area palettes into named roles. `render/tiles.py` draws the play
+layer once per room: near-black stone, a 3 px ink edge and a pale rim on every
+surface you can stand on, rounded outer corners. `render/layers.py` builds the other
+bands from a seed: a far band of faint columns, arches and stalactites (blurred), a
+background of pillars, chains and rubble fogged into the area colour, lamp posts on
+long floors, and blurred near-black grass and vines in front. `render/art.py` holds
+an ink-sprite toolkit (draw at 2x, stamp a 3 px outline, scale down, cache) and the
+player: a heavy brawler with a dark ink body, pale bone armour (chest plate, big
+shoulder pauldron, knee guards), a small pale mask with a visor slit, a wine-coloured
+waist sash, the Hand Cannon on the left forearm and a torso-sized right gauntlet whose
+energy lines glow with the state colour; 20 poses. `render/art_enemies.py` gives the walker (round), flyer (winged) and heavy
+(spiky) pale faces and orange eyes. `render/lighting.py` adds glows, diagonal light
+shafts, fog, vignette and a hurt vignette. Particles split into a solid pass (dust,
+rocks, black ink blobs on hits) and an additive light pass (sparks, rings, streaks),
+plus slow motes on three depths. All sprites are built when the world loads.
+
+**Impact frames IF-1 — freeze, capture and two beats** (from "Impact Frames — Research &
+Build Instructions"). `combat/impact_frames.py` holds `ImpactEvent`, `Beat`,
+`ImpactSequence`, `ImpactRenderer` and `build_sequence()`. When an Empowered punch
+connects, combat collects the target and everything its splash hit into one event, the
+world draws the current frame once as three layers (`scene`, `actors`, `terrain`), and
+the sequence plays `dark` then `silhouette` while the world is frozen. `main.py` asks
+`world.frozen()` / `world.tick_frozen()` instead of reading hit-stop directly, so
+hit-stop and impact frames freeze the same way and key presses wait in the Input
+buffer. F1 shows the beat, tick and render time.
+
 ## Decisions (made where the brief was open)
 
 - Rocket Punch works in the air (Sjef, Stage 1), so the "needs the cancel" gap is
@@ -153,6 +190,48 @@ glow and danger zone on the floor. The enemy base class moved to
 - `entities/states.py` is a small extra file (not in the brief's layout) so that
   player.py and abilities.py can share the State enum without a circular import.
 - Player drawing moved to `render/art.py` already (placeholder shapes until Stage 5).
+- Stage 5 files not in the brief's layout: `render/art_enemies.py` and `render/ink.py`
+  (the sprite toolkit; together with art.py they would pass 400 lines) and
+  `render/tiles.py` (the play layer); the aim indicator moved to
+  `ui/hud.py`. Tile drawing moved out of `world/room.py`, which now only holds data.
+- Value structure from the report: floors are near-black with a pale rim, the
+  background gets lighter the further back it is, and the player's mask face is the
+  palest shape. Lamp cores are white-hot like the report's lanterns; they are light
+  sources, not shapes you play against.
+- Only the play layer gets the pale rim and ink edge; background shapes are
+  vertical, curved or bumpy and low contrast, so they never read as platforms.
+- The gauntlet is the one warm thing besides danger orange (the brief asks for an
+  orange-red glow); enemy eyes, telegraphs and shots keep the brighter danger orange.
+- Hits splash black ink blobs as well as white sparks (from the report).
+- Player look (Sjef, Stage 5): the gauntlet-brawler silhouette from the Doomfist
+  report (broad chest and shoulders, small head, one torso-sized fist, normal left
+  arm with the cannon, cloth at the waist, glow = state) in Hollow Knight values:
+  dark body, pale armour and mask, the energy lines as the only glowing accent. It is
+  an original character, as the brief asks: no copy of Blizzard's head, armour,
+  horns or gauntlet design. The gauntlet hangs at the side fist-down at rest, is
+  cocked back while charging and raised in front of the face when blocking.
+- Slam quake wave (Sjef, Stage 5): like the Overwatch slam, a wave runs forward from
+  every landing (normal, bhop and slope slams) in the facing direction. It is drawn
+  as ink-outlined rock shards edged in the Empowered blue-violet, with a glow and
+  fading floor cracks. It shares the shockwave's attack id so it never double-hits.
+- Impact frames allow the punch jump cancel after the hit (Sjef, IF-1, option a): an
+  Empowered punch that plays impact frames opens a 0.15 s window after the freeze in
+  which a jump is still a punch jump cancel (capped speed, the -500 hop). Every other
+  punch that hits an enemy still can't be cancelled (the Stage 3 rule).
+- The test-room signs and lamp posts are part of the play layer, so they show as
+  faint grey shapes in the silhouette beat.
+- Player hit handling (`take_hit`, `_blocked_hit`) moved to `combat/player_hits.py`
+  as a mixin, to bring `entities/player.py` back under 400 lines.
+- Hand Cannon pellets are projectiles instead of hitscan (Sjef, Stage 5). Each
+  pellet hits one enemy and stops at walls; it gets dimmer after each falloff so
+  you can see it is weaker. The aim line ends at the first falloff (288 px).
+- Taking damage darkens the screen edges with an extra vignette (Sjef, Stage 5), not
+  the whole scene: the first version's full-screen dim turned the screen black.
+- Decoration is placed around the view at the bottom of the room (where the test
+  room is played); Stage 6 rooms will place it from each room's own shape.
+- Colour-keyed layers are not RLE-packed: packing saved 0.6 ms a frame but cost a
+  ~45 ms stall on the first frame. `gc.freeze()` after loading avoids garbage
+  collector pauses during play.
 - One enemy hit = 30 points; overhealth absorbs a hit before a mask, and a
   remainder under 30 still absorbs the whole hit (Sjef, Stage 3).
 - Damage numbers aren't in the brief: punch 30–80, wall slam +40, shockwave 25,
@@ -188,6 +267,9 @@ glow and danger zone on the floor. The enemy base class moved to
 - Block's "front" is the pointer's side (like the cannon and slam). Right mouse is
   an extra block button next to left-click cannon. Block works in the air; jump
   or J ends it (J goes straight into a punch charge).
+- Empowered lasts 20 s instead of the brief's 4 s (Sjef, Stage 5).
+- Power Block lasts up to 5 s instead of 2.5 s, and a hit from behind no longer
+  breaks it (Sjef, Stage 5): full damage, i-frames and a shove, but you keep blocking.
 - Empowered is counted per block and refreshes if you absorb another 100. It is
   used up by the next punch even if that punch misses.
 - Blocked hits give a short grace period but no hurt flicker; only real hits flicker.
@@ -204,10 +286,12 @@ glow and danger zone on the floor. The enemy base class moved to
 
 ## Known issues
 
-- `entities/player.py` (401 lines) and `entities/abilities.py` (395) are at the
-  ~400 limit; the next feature on the player should move something out first
-  (for example health/hurt handling into combat/).
-- Enemy and pickup art are placeholder shapes until Stage 5.
+- `entities/abilities.py` is at ~400 lines; the next ability work should move
+  something out first (for example the Hand Cannon mixin).
+- Impact beats are rendered in the hit's frame (~8–10 ms here); IF-2 spreads the
+  rendering over several frames.
+- The test room uses Area 1 only; switching areas comes with rooms in Stage 6.
+- The Hand Cannon arm doesn't rotate towards the pointer (the shots and aim line do).
 
 - The bhop slam can cross the 18-tile gap without a punch. That fits "momentum is
   the fun", but it means the gap no longer proves the punch cancel on its own.

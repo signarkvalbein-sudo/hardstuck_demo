@@ -9,6 +9,8 @@ Run with:  .venv/bin/python main.py
 """
 from __future__ import annotations
 
+import gc
+
 import pygame
 
 import config as C
@@ -55,6 +57,11 @@ def main() -> None:
     inp = Input()
     world = World(inp)
     debug = DebugOverlay()
+    # Everything built while loading (sprites, layers) lives for the whole game. Freezing it
+    # tells Python's garbage collector to stop re-checking those objects, which avoids
+    # occasional long pauses in the middle of play.
+    gc.collect()
+    gc.freeze()
 
     acc = 0.0
     steps, ups, ups_timer = 0, 0, 0.0
@@ -68,8 +75,8 @@ def main() -> None:
             debug.toggle()
 
         while acc >= STEP:
-            if world.hitstop.ticks > 0:
-                world.hitstop.ticks -= 1  # freeze the world; Input keeps the presses
+            if world.frozen():
+                world.tick_frozen()       # hit-stop or impact frames: Input keeps the presses
             else:
                 inp.begin_step(STEP)
                 world.update(STEP)

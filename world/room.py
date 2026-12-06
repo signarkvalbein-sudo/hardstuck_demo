@@ -15,7 +15,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import pygame
 
 import config as C
 
@@ -126,7 +125,6 @@ class Room:
         if self.start is None:
             raise ValueError("a room needs a 'P' start tile")
         self.spawns.sort(key=lambda s: s.x)
-        self._surface: pygame.Surface | None = None   # built on first draw, once
 
     def is_solid(self, col: int, row: int) -> bool:
         # Outside the sides and top counts as wall; below the bottom is open (pits).
@@ -149,58 +147,8 @@ class Room:
                 best = spawn
         return best
 
-    # --- drawing -----------------------------------------------------------------
-    def _render(self) -> pygame.Surface:
-        """Pre-render the static tiles into one surface so each frame is a single blit."""
-        surf = pygame.Surface((self.pixel_w, self.pixel_h)).convert()
-        surf.fill(C.COLOR_BG)
-        for r in range(self.rows):
-            for c in range(self.cols):
-                if self._solid[r][c]:
-                    self._draw_solid(surf, c, r)
-                elif self._chars[r][c] in SLOPES:
-                    self._draw_slope(surf, c, r, self._chars[r][c])
-        font = pygame.font.Font(None, 22)
-        for c, r, text in self.labels:
-            surf.blit(font.render(text, True, C.COLOR_LABEL), (c * C.TILE, r * C.TILE + 8))
-        return surf
-
-    def _draw_solid(self, surf: pygame.Surface, c: int, r: int) -> None:
-        t = C.TILE
-        x, y = c * t, r * t
-        pygame.draw.rect(surf, C.COLOR_TILE, (x, y, t, t))
-        # Light the edges that face air so platforms read clearly.
-        if self._open(c, r - 1):
-            pygame.draw.line(surf, C.COLOR_TILE_EDGE, (x, y), (x + t - 1, y), 3)
-        if self._open(c - 1, r):
-            pygame.draw.line(surf, C.COLOR_TILE_EDGE, (x, y), (x, y + t - 1), 2)
-        if self._open(c + 1, r):
-            pygame.draw.line(surf, C.COLOR_TILE_EDGE, (x + t - 1, y), (x + t - 1, y + t - 1), 2)
-
-    def _open(self, c: int, r: int) -> bool:
-        """Air (not solid and not a slope) — the edges facing it get a highlight."""
-        return not self.is_solid(c, r) and self.slope_at(c, r) is None
-
-    def _draw_slope(self, surf: pygame.Surface, c: int, r: int, ch: str) -> None:
-        t = C.TILE
-        x, bottom = c * t, (r + 1) * t
-        left, right = SLOPES[ch]
-        top_l, top_r = (x, bottom - left), (x + t - 1, bottom - right)
-        pygame.draw.polygon(surf, C.COLOR_TILE, [top_l, top_r, (x + t - 1, bottom), (x, bottom)])
-        if ch in STAIRS:
-            # Stairs collide like a 45° slope but are drawn as four steps.
-            step = t // 4
-            for i in range(4):
-                sx = x + i * step
-                h_l = left + (right - left) * i / 4
-                h_r = left + (right - left) * (i + 1) / 4
-                tread = bottom - max(h_l, h_r)
-                pygame.draw.rect(surf, C.COLOR_TILE, (sx, tread, step, bottom - tread))
-                pygame.draw.line(surf, C.COLOR_TILE_EDGE, (sx, tread), (sx + step - 1, tread), 2)
-        else:
-            pygame.draw.line(surf, C.COLOR_TILE_EDGE, top_l, top_r, 3)
-
-    def draw(self, surface: pygame.Surface, ox: int, oy: int) -> None:
-        if self._surface is None:
-            self._surface = self._render()
-        surface.blit(self._surface, (-ox, -oy))
+    def char_at(self, col: int, row: int) -> str:
+        """The map letter at a tile ('.' outside the room)."""
+        if 0 <= col < self.cols and 0 <= row < self.rows:
+            return self._chars[row][col]
+        return "."

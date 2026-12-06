@@ -13,6 +13,7 @@ import pygame
 import config as C
 from core.timers import Countdown
 from entities.states import State
+from render.palettes import scale
 
 if TYPE_CHECKING:
     from entities.player import Player
@@ -129,3 +130,47 @@ def _draw_coin(surface: pygame.Surface, cx: int, cy: int) -> None:
     diamond = [(cx, cy - s), (cx + s, cy), (cx, cy + s), (cx - s, cy)]
     pygame.draw.polygon(surface, C.COLOR_PICKUP, diamond)
     pygame.draw.polygon(surface, C.COLOR_OUTLINE, diamond, 1)
+
+
+# --- aim indicator -----------------------------------------------------------------------
+def draw_aim(surface: pygame.Surface, player: Player, room, mouse_view: tuple[float, float],
+             ox: int, oy: int) -> None:
+    """Show where you're aiming.
+
+    - dotted slam preview: the arc the slam would follow right now (dim on cooldown)
+    - dotted line from the chest towards the pointer, ending where pellet damage first drops off
+    - crosshair at the pointer with one pip per cannon shot left
+    """
+    ready = not player.slam_cd.active
+    slam_color = C.COLOR_TECH_SLAM_CANCEL if ready else C.COLOR_AIM_DIM
+    path = player.predict_slam_path(room)
+    for i in range(0, len(path), C.SLAM_PREVIEW_EVERY):
+        x, y = path[i]
+        pygame.draw.circle(surface, slam_color, (x - ox, y - oy), 2 if ready else 1)
+    if ready and len(path) > 1:
+        x, y = path[-1]
+        pygame.draw.circle(surface, slam_color, (x - ox, y - oy), 6, 1)      # landing spot
+
+    sx, sy = player.aim_origin
+    angle = player.aim_angle()
+    dx, dy = math.cos(angle), math.sin(angle)
+    dist = C.AIM_LINE_START
+    while dist <= C.CANNON_FALLOFF_1:
+        k = 1.0 - 0.6 * dist / C.CANNON_FALLOFF_1                               # fades with distance
+        pygame.draw.circle(surface, scale(C.COLOR_AIM, k),
+                           (sx + dx * dist - ox, sy + dy * dist - oy), 2)
+        dist += C.AIM_DOT_SPACING
+    end = (sx + dx * C.CANNON_FALLOFF_1 - ox, sy + dy * C.CANNON_FALLOFF_1 - oy)
+    pygame.draw.line(surface, C.COLOR_AIM, (end[0] - dy * 6, end[1] + dx * 6),
+                     (end[0] + dy * 6, end[1] - dx * 6), 2)                 # range tick
+
+    mx, my = mouse_view
+    r = C.CROSSHAIR_RADIUS
+    pygame.draw.circle(surface, C.COLOR_OUTLINE, (mx, my), r + 1, 3)
+    pygame.draw.circle(surface, C.COLOR_AIM, (mx, my), r, 1)
+    for tx, ty in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        pygame.draw.line(surface, C.COLOR_AIM, (mx + tx * (r + 2), my + ty * (r + 2)),
+                         (mx + tx * (r + 6), my + ty * (r + 6)), 2)
+    for i in range(C.CANNON_SHOTS):
+        color = C.COLOR_AIM if i < player.cannon_shots else C.COLOR_AIM_DIM
+        pygame.draw.circle(surface, color, (mx - 6 + i * 4, my + r + 9), 1.5)

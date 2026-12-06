@@ -89,7 +89,8 @@ class DebugOverlay:
         slope = slope_info(b, world.room)
         slope_text = f"downhill {slope[0]:+d}, steep {slope[1]:.2f}" if slope else "-"
         return [
-            f"FPS {fps:5.1f}   UPS {ups}   hit-stop {world.hitstop.ticks}",
+            f"FPS {fps:5.1f}   UPS {ups}   hit-stop {world.hitstop.ticks}   hurt dim {world.hurt_dim.left:4.2f}",
+            self._impact_line(world),
             f"STATE  {p.state.name}",
             f"  cancels: {CANCELS[p.state]}",
             f"pos {b.x:7.1f} {b.y:6.1f}   tile {int(p.center[0] // C.TILE)},{int(p.center[1] // C.TILE)}",
@@ -105,12 +106,24 @@ class DebugOverlay:
             f"block {p.block_timer.left:4.2f}   block cd {p.block_cd.left:4.2f}"
             f"   absorbed {p.absorbed:5.1f}/{C.EMPOWER_THRESHOLD:.0f}   empowered {p.empowered.left:4.2f}",
             f"cannon {p.cannon_shots}/{C.CANNON_SHOTS}   reload {p.cannon_reload.left:4.2f}"
-            f"   enemies {len(world.enemies)}   currency {world.currency}",
+            f"   enemies {len(world.enemies)}   currency {world.currency}"
+            f"   pellets {len(world.pellets)}   quake waves {len(world.quakes)}",
             f"slope: {slope_text}",
             f"air |vx| peak {p.air_peak_vx:4.0f}   last airtime {p.last_air_peak_vx:4.0f}",
             f"last tech: {p.last_tech}" + (f"  ({tech_age:.1f}s ago)" if p.last_tech != "-" else ""),
             f"history: {history}",
         ]
+
+    @staticmethod
+    def _impact_line(world: World) -> str:
+        """Impact frames: current beat and tick, and how long the beats took to render."""
+        seq = world.impact or world.last_impact
+        if seq is None:
+            return "impact: -"
+        beat = world.impact.current() if world.impact else None
+        name = f"{beat.name} {seq.ticks}/{seq.total}" if beat else "done"
+        renders = " ".join(f"{b.name} {b.render_ms:.1f}" for b in seq.beats)
+        return f"impact: {name}   render ms: {renders} (total {seq.render_ms:.1f})"
 
     def _draw_panel(self, view: pygame.Surface, lines: list[str]) -> None:
         rendered = [self._font.render(line, True, C.COLOR_DEBUG_TEXT) for line in lines]

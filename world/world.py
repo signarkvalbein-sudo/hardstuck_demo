@@ -10,16 +10,24 @@ import random
 import pygame
 
 import config as C
-from combat.damage import Crack, DamageNumber, fire_cannon, resolve_combat, wall_slam
+from combat.damage import Crack, DamageNumber, Pellet, fire_cannon, resolve_combat, wall_slam
+from combat.impact_frames import ImpactEvent, ImpactSequence, Layers, build_sequence
+from combat.quake import QuakeWave, floor_at
 from core.camera import Camera
 from core.input import Input
-from core.timers import HitStop
+from core.timers import Countdown, HitStop
 from entities.enemies import Enemy, EnemyEvent, Pickup, Projectile, spawn_enemies
 from entities.player import Player, PlayerEvent
 from entities.states import State
-from render.art import draw_aim, draw_crack, draw_enemy, draw_pickup, draw_player, draw_projectile
-from render.particles import ParticlePool
-from ui.hud import Hud
+from render.art import draw_player, player_glows, prepare_player_sprites
+from render.art_enemies import (draw_crack, draw_enemy, draw_pickup, draw_projectile, enemy_glows,
+                                 prepare_enemy_sprites, projectile_glow)
+from render.effects import draw_pellet, draw_quake, prepare_effect_sprites, quake_glow
+from render.layers import RoomLayers
+from render.lighting import Lighting
+from render.palettes import palette
+from render.particles import AmbientMotes, ParticlePool
+from ui.hud import Hud, draw_aim
 from world.room import TEST_LABELS, TEST_ROOM, Room
 
 
@@ -31,6 +39,16 @@ class World:
         self.player = Player(self.checkpoint.x, self.checkpoint.y)
         self.camera = Camera()
         self.particles = ParticlePool()
+        # Stage 5 look: one palette per area, four depth bands, faked light, ambient motes.
+        self.palette = palette(C.TEST_AREA)
+        self.layers = RoomLayers(self.room, self.palette)
+        self.lighting = Lighting(self.palette, self.room.pixel_w, self.room.pixel_h)
+        self.motes = AmbientMotes(self.palette)
+        prepare_player_sprites()
+        prepare_enemy_sprites()
+        prepare_effect_sprites()
+        self.hurt_dim = Countdown()         # a dark vignette flashes briefly when you're hit
+        self.time = 0.0
         self.hitstop = HitStop()
         self.hud = Hud()
         self.currency = 0
@@ -39,6 +57,10 @@ class World:
         self.pickups: list[Pickup] = []
         self.damage_numbers: list[DamageNumber] = []
         self.cracks: list[Crack] = []
+        self.quakes: list[QuakeWave] = []    # slam waves running along the floor
+        self.pellets: list[Pellet] = []      # Hand Cannon pellets in flight
+        self.impact: ImpactSequence | None = None       # impact frames playing (world frozen)
+        self.last_impact: ImpactSequence | None = None  # for the F1 overlay
         self.reset_enemies()
         self._snap_camera()
 
@@ -51,12 +73,47 @@ class World:
         self.projectiles.clear()
         self.pickups.clear()
         self.cracks.clear()
+        self.quakes.clear()
+        self.pellets.clear()
 
     def respawn(self) -> None:
         """Back to the checkpoint with full masks; enemies come back (until benches in Stage 6)."""
         self.player.respawn(self.checkpoint.x, self.checkpoint.y)
         self.reset_enemies()
         self._snap_camera()
+
+    # --- freezing: hit-stop and impact frames -------------------------------------------
+    def frozen(self) -> bool:
+        """True while hit-stop or an impact sequence holds the world still."""
+        return self.hitstop.ticks > 0 or self.impact is not None
+
+    def tick_frozen(self) -> None:
+        """One fixed step while frozen: count down; Input keeps any presses for later."""
+        if self.hitstop.ticks > 0:
+            self.hitstop.ticks -= 1
+        if self.impact is not None:
+            self.impact.tick()
+            if self.impact.done:
+                self.impact = None
+
+    def start_impact(self, event: ImpactEvent) -> None:
+        """Capture the current frame in layers and start playing impact frames."""
+        if not C.IMPACT["enabled"] or not event.targets:
+            return
+        self.impact = self.last_impact = build_sequence(event, self._capture_layers())
+        self.player.impact_cancel.start(C.IMPACT["cancel_window"])
+
+    def _capture_layers(self) -> Layers:
+        ox, oy = self.camera.offset
+        scene = pygame.Surface((C.VIEW_W, C.VIEW_H)).convert()
+        self._draw_scene(scene, ox, oy)
+        actors = pygame.Surface((C.VIEW_W, C.VIEW_H), pygame.SRCALPHA)
+        for enemy in self.enemies:
+            draw_enemy(actors, enemy, ox, oy)
+        draw_player(actors, self.player, ox, oy)
+        terrain = pygame.Surface((C.VIEW_W, C.VIEW_H), pygame.SRCALPHA)
+        self.layers.draw_play(terrain, ox, oy)
+        return Layers(scene, actors, terrain)
 
     # --- update ------------------------------------------------------------------------
     def update(self, dt: float) -> None:
@@ -74,6 +131,7 @@ class World:
                 self._on_enemy_event(enemy, enemy.events.pop(0))
         for proj in self.projectiles:
             proj.update(dt, self.room)
+        self._update_attacks(dt)
 
         resolve_combat(self)
         self._handle_player_events()        # combat can make the player emit "hurt"
@@ -89,6 +147,8 @@ class World:
         self.pickups = [k for k in self.pickups if not k.collected]
         self.enemies = [e for e in self.enemies if not e.dead]
         self.projectiles = [q for q in self.projectiles if q.alive]
+        self.quakes = [w for w in self.quakes if w.alive]
+        self.pellets = [b for b in self.pellets if b.alive]
 
         if p.state is State.PUNCH_FLIGHT:
             back = p.body.x if p.facing > 0 else p.body.x + p.body.w
@@ -102,6 +162,9 @@ class World:
         cx, cy = p.center
         self.camera.update(dt, cx, cy, p.facing, self.room.pixel_w, self.room.pixel_h)
         self.particles.update(dt)
+        self.motes.update(dt)
+        self.hurt_dim.tick(dt)
+        self.time += dt
         for item in self.damage_numbers:
             item.life -= dt
             item.y -= 40 * dt
@@ -109,6 +172,15 @@ class World:
         for crack in self.cracks:
             crack.life -= dt
         self.cracks = [c for c in self.cracks if c.life > 0]
+
+    def _update_attacks(self, dt: float) -> None:
+        """Move the slam's quake waves (leaving glowing cracks) and the cannon pellets."""
+        for wave in self.quakes:
+            for x, y, x2, y2 in wave.update(dt, self.room):
+                self.particles.crack(x, y, x2, y2)
+            self.particles.quake_front(wave.x, wave.y, wave.direction, wave.strength)
+        for pellet in self.pellets:
+            pellet.update(dt, self)
 
     def _handle_player_events(self) -> None:
         for event in self.player.events:
@@ -163,6 +235,9 @@ class World:
             fx.dust(e.x, e.y, 8, 0, color=C.COLOR_TECH_SLAM_CANCEL)
         elif e.kind == "slam_land":
             fx.shockwave(e.x, e.y)
+            floor = floor_at(self.room, e.x, e.y)
+            if floor is not None:   # the quake wave runs forward along the floor
+                self.quakes.append(QuakeWave(e.x, floor, e.direction or p.facing, p.shockwave_attack))
             fx.dust(e.x, e.y, 10)
             fx.rocks(e.x, e.y, 8)
             self.camera.add_shake(C.SHAKE_SLAM)
@@ -191,14 +266,32 @@ class World:
             fx.sparks(e.x, e.y, 1, random.choice((-1, 1)), color=C.COLOR_EMPOWER_HOT)
         elif e.kind == "hurt":
             fx.sparks(e.x, e.y, 10, -e.direction)
+            fx.ink(e.x, e.y, 6, -e.direction)
+            self.hurt_dim.start(C.HURT_DIM_TIME)
             fx.ring(e.x, e.y, 10, 30, 0.2, color=C.COLOR_OVERHEALTH if e.strength else C.COLOR_WHITE)
             self.camera.add_shake(0.35)
 
     # --- draw --------------------------------------------------------------------------
     def draw(self, view: pygame.Surface) -> None:
-        view.fill(C.COLOR_BG)
+        """The scene, then the aim indicator and HUD. While impact frames play, their
+        current beat image replaces the whole picture."""
+        beat = self.impact.current() if self.impact is not None else None
+        if beat is not None:
+            view.blit(beat.image, (0, 0))
+            return
         ox, oy = self.camera.offset
-        self.room.draw(view, ox, oy)
+        self._draw_scene(view, ox, oy)
+        draw_aim(view, self.player, self.room, self.input.mouse_view, ox, oy)
+        self.hud.draw(view, self.player, self.currency)
+
+    def _draw_scene(self, view: pygame.Surface, ox: int, oy: int) -> None:
+        """Back to front: far bands, fog and light shafts, the play layer and everything
+        on it, the hurt vignette, glows and sparks (added on top), foreground, vignette."""
+        self.layers.draw_back(view, ox, oy)
+        self.motes.draw(view, ox, oy, front=False)
+        self.lighting.draw_fog(view)
+        self.lighting.draw_shafts(view, ox, oy)
+        self.layers.draw_play(view, ox, oy)
         for crack in self.cracks:
             draw_crack(view, crack, ox, oy)
         for pickup in self.pickups:
@@ -207,7 +300,25 @@ class World:
             draw_enemy(view, enemy, ox, oy)
         for proj in self.projectiles:
             draw_projectile(view, proj, ox, oy)
+        for wave in self.quakes:
+            draw_quake(view, wave, ox, oy)
         draw_player(view, self.player, ox, oy)
-        self.particles.draw(view, ox, oy)
-        draw_aim(view, self.player, self.room, self.input.mouse_view, ox, oy)
-        self.hud.draw(view, self.player, self.currency)
+        self.particles.draw_solid(view, ox, oy)
+
+        self.lighting.draw_hurt(view, self.hurt_dim.left / C.HURT_DIM_TIME)
+        self.lighting.draw_glows(view, self._glows(), ox, oy)
+        for pellet in self.pellets:
+            draw_pellet(view, pellet, ox, oy)
+        self.particles.draw_light(view, ox, oy)
+        self.motes.draw(view, ox, oy, front=True)
+        self.layers.draw_front(view, ox, oy)
+        self.lighting.draw_vignette(view)
+
+    def _glows(self) -> list:
+        glows = [self.lighting.lamp_glow(lamp.x, lamp.y, self.time, lamp.seed) for lamp in self.layers.lamps]
+        glows += player_glows(self.player)
+        for enemy in self.enemies:
+            glows += enemy_glows(enemy)
+        glows += [projectile_glow(proj) for proj in self.projectiles]
+        glows += [quake_glow(wave) for wave in self.quakes]
+        return glows

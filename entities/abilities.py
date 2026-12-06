@@ -157,6 +157,10 @@ class PunchMixin:
         self._set_state(State.PUNCH_END)
 
     def _update_end(self: Player, dt: float, inp: Input) -> None:
+        if self.impact_cancel.active and inp.jump_buffered:
+            self.body.vx = self.facing * self.punch_speed   # an impact frame keeps the cancel alive
+            self._try_jump_cancel(inp)
+            return
         if self._try_jump(inp):
             return
         self._apply_gravity(dt)

@@ -23,6 +23,7 @@ from combat.hitbox import hurtbox
 from core.input import Input
 from core.physics import Body, TileGrid, move_and_collide, touching_ground
 from core.timers import Countdown
+from combat.player_hits import HurtMixin
 from entities.abilities import BlockMixin, CannonMixin, PunchMixin, SlamMixin
 from entities.states import GROUNDED, State
 
@@ -46,7 +47,7 @@ class Afterimage:
     max_life: float
 
 
-class Player(PunchMixin, SlamMixin, BlockMixin, CannonMixin):
+class Player(PunchMixin, SlamMixin, BlockMixin, CannonMixin, HurtMixin):
     def __init__(self, x: float, y: float) -> None:
         self.body = Body(x, y, C.PLAYER_W, C.PLAYER_H)
         self.state = State.AIR
@@ -69,6 +70,7 @@ class Player(PunchMixin, SlamMixin, BlockMixin, CannonMixin):
         self.charge_sliding = False     # charging out of a slide: the slide keeps going
         self.punch_speed = C.PUNCH_DASH_SPEED
         self.punch_empowered = False    # the current/last punch was Empowered
+        self.impact_cancel = Countdown()  # after an impact frame: a jump still cancels the punch
         self.trail_life = C.TRAIL_LIFE_TAP
 
         # Seismic Slam
@@ -129,7 +131,8 @@ class Player(PunchMixin, SlamMixin, BlockMixin, CannonMixin):
         self._timers = (self.punch_cd, self.end_timer, self.slam_cd,
                         self.slam_land_timer, self.flash, self.charge_flash,
                         self.hurt_timer, self.shockwave_timer, self.block_timer, self.block_cd,
-                        self.block_push, self.block_flash, self.empowered, self.hurt_flicker)
+                        self.block_push, self.block_flash, self.empowered, self.hurt_flicker,
+                        self.impact_cancel)
 
     # --- helpers ---------------------------------------------------------------
     @property
@@ -206,39 +209,6 @@ class Player(PunchMixin, SlamMixin, BlockMixin, CannonMixin):
         self.block_cd.clear()
         self.empowered.clear()
         self._set_state(State.AIR)
-
-    def take_hit(self, source_x: float, damage: float = C.ENEMY_HIT_DAMAGE) -> None:
-        """An attack reached us. Blocked from the front: 25 % damage and a shove, and it
-        counts towards Empowered. Otherwise: lose overhealth or masks and get knocked back."""
-        if self.health.invuln.active:
-            return
-        from_front = (source_x - self.body.cx) * self.facing >= 0
-        if self.state is State.BLOCK and from_front:
-            self._blocked_hit(damage)
-            return
-        absorbed = self.health.take_damage(damage)
-        self.health.invuln.start(C.INVULN_TIME)
-        self.hurt_flicker.start(C.INVULN_TIME)
-        direction = 1 if self.body.cx >= source_x else -1
-        self.body.vx = direction * C.HURT_KNOCKBACK_X
-        self.body.vy = C.HURT_KNOCKBACK_Y
-        self.hurt_timer.start(C.HURT_TIME)
-        self._set_state(State.HURT)
-        self._emit("hurt", *self.center, direction=direction, strength=1.0 if absorbed else 0.0)
-
-    def _blocked_hit(self, damage: float) -> None:
-        self.health.take_damage(damage * C.BLOCK_DAMAGE_MULT)
-        self.health.invuln.start(C.BLOCK_INVULN)
-        self.absorbed += damage             # counted before the reduction
-        self.body.vx = -self.facing * C.BLOCK_PUSHBACK
-        self.block_push.start(C.BLOCK_PUSHBACK_TIME)
-        self.block_flash.start(C.FLASH_TIME)
-        self._emit("block_hit", *self.gauntlet_point(), direction=self.facing, strength=damage)
-        if self.absorbed >= C.EMPOWER_THRESHOLD:
-            self.absorbed = 0.0
-            self.empowered.start(C.EMPOWER_TIME)
-            self._record_tech("EMPOWERED")
-            self._emit("empowered", *self.center, direction=self.facing)
 
     # --- main update ------------------------------------------------------------
     def update(self, dt: float, inp: Input, room: TileGrid) -> None:

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 import config as C
 from combat.hitbox import Hitbox, new_attack_id, player_hitboxes
+from combat.impact_frames import ImpactEvent
 from core.timers import Countdown
 from entities.states import State
 
@@ -105,7 +106,7 @@ def resolve_combat(world: World) -> None:
 
 def _player_attacks(world: World) -> None:
     player = world.player
-    for box in player_hitboxes(player):
+    for box in player_hitboxes(player) + [wave.hitbox() for wave in world.quakes]:
         targets = [e for e in world.enemies if not e.dead and not e.dying and box.rect.colliderect(e.hurtbox)]
         # The punch hits the nearest enemy first and stops there.
         targets.sort(key=lambda e: abs(e.body.cx - player.body.cx))
@@ -117,29 +118,43 @@ def _player_attacks(world: World) -> None:
                 kvx = math.copysign(kvx, enemy.body.cx - box.origin_x or player.facing)
                 enemy.slow.start(C.SLAM_SLOW_TIME)
             contact = box.rect.clip(enemy.hurtbox).center
-            hit_enemy(world, enemy, box.damage, kvx, kvy, contact, kvx and (1 if kvx > 0 else -1))
+            hit_enemy(world, enemy, box.damage, kvx, kvy, contact, kvx and (1 if kvx > 0 else -1),
+                      hitstop=box.hitstop, shake=box.shake)
             if box.overhealth:
                 player.health.gain_overhealth(C.OVERHEALTH_PER_HIT)
             if box.splash:
-                _splash(world, box, enemy, kvx, kvy)
+                others = _splash(world, box, enemy, kvx, kvy)
+                _raise_impact(world, box, [enemy, *others], contact)
             if box.stops_attacker:
                 player.punch_connected()
                 break
 
 
-def _splash(world: World, box: Hitbox, target: Enemy, kvx: float, kvy: float) -> None:
-    """Empowered punch: everything within EMPOWER_SPLASH_RADIUS of the target is hit too."""
+def _raise_impact(world: World, box: Hitbox, targets: list[Enemy], contact: tuple[float, float]) -> None:
+    """An Empowered punch connected: play impact frames (combat/impact_frames.py)."""
+    ox, oy = world.camera.offset
+    world.start_impact(ImpactEvent(
+        "empowered_punch", (contact[0] - ox, contact[1] - oy), (world.player.facing, 0.0), box.damage,
+        targets, kill=any(t.dying or t.dead for t in targets), seed=random.getrandbits(32)))
+
+
+def _splash(world: World, box: Hitbox, target: Enemy, kvx: float, kvy: float) -> list[Enemy]:
+    """Empowered punch: everything within EMPOWER_SPLASH_RADIUS of the target is hit too.
+    Returns the extra enemies it hit."""
     area = target.hurtbox.inflate(2 * box.splash, 2 * box.splash)
     cx, cy = target.center
     world.particles.ring(cx, cy, 10, box.splash, 0.25, color=C.COLOR_EMPOWER)
     world.particles.ring(cx, cy, 4, box.splash * 0.6, 0.18, color=C.COLOR_EMPOWER_HOT)
+    hit = []
     for other in world.enemies:
         if other is target or other.dead or other.dying or not area.colliderect(other.hurtbox):
             continue
         if other.hit_memory.first_hit(box.attack_id):
             hit_enemy(world, other, box.damage, kvx, kvy, other.center, 1 if kvx > 0 else -1, hitstop=0)
+            hit.append(other)
             if box.overhealth:
                 world.player.health.gain_overhealth(C.OVERHEALTH_PER_HIT)
+    return hit
 
 
 def hit_enemy(world: World, enemy: Enemy, damage: float, kvx: float, kvy: float,
@@ -149,6 +164,7 @@ def hit_enemy(world: World, enemy: Enemy, damage: float, kvx: float, kvy: float,
     enemy.take_damage(damage, kvx, kvy)
     world.damage_numbers.append(DamageNumber(point[0], point[1] - 10, damage))
     world.particles.sparks(point[0], point[1], sparks, direction or 1)
+    world.particles.ink(point[0], point[1], 4, direction or 1)
     if hitstop:
         world.hitstop.freeze(hitstop)
     if shake:
@@ -161,6 +177,7 @@ def wall_slam(world: World, enemy: Enemy, x: float, y: float, direction: int) ->
     world.damage_numbers.append(DamageNumber(x, y - 24, C.WALL_SLAM_DAMAGE, big=True))
     fx = world.particles
     fx.sparks(x, y, 26, direction)
+    fx.ink(x, y, 10, -direction)
     fx.ring(x, y, 10, 70, 0.3)
     fx.ring(x, y, 4, 40, 0.18)
     fx.dust(x, y + 10, 10, -direction)
@@ -214,31 +231,64 @@ def _enemy_attacks(world: World) -> None:
 
 # --- Hand Cannon ---------------------------------------------------------------------
 def fire_cannon(world: World, x: float, y: float, angle: float) -> None:
-    """Hitscan pellets towards `angle` (radians, +y down): each travels instantly until it
-    hits an enemy, a wall or its range."""
-    fx = world.particles
-    fx.ring(x, y, 2, 8, 0.05)                       # muzzle flash
+    """Fire CANNON_PELLETS pellets in a narrow cone towards `angle` (radians, +y down)."""
+    world.particles.ring(x, y, 2, 8, 0.05)                  # muzzle flash
     for i in range(C.CANNON_PELLETS):
         spread = -C.CANNON_SPREAD + 2 * C.CANNON_SPREAD * i / max(1, C.CANNON_PELLETS - 1)
         rad = angle + math.radians(spread + random.uniform(-1.5, 1.5))
-        dx, dy = math.cos(rad), math.sin(rad)
-        end_x, end_y, hit = _trace(world, x, y, dx, dy)
-        fx.tracer(x, y, end_x, end_y)
-        if hit is not None:
-            side = 1 if dx >= 0 else -1
-            hit_enemy(world, hit, C.CANNON_PELLET_DAMAGE, dx * C.CANNON_KNOCKBACK, dy * C.CANNON_KNOCKBACK,
-                      (end_x, end_y), side, hitstop=0, shake=0.0, sparks=3)
+        world.pellets.append(Pellet(x, y, math.cos(rad) * C.CANNON_PELLET_SPEED,
+                                    math.sin(rad) * C.CANNON_PELLET_SPEED, new_attack_id()))
 
 
-def _trace(world: World, x: float, y: float, dx: float, dy: float) -> tuple[float, float, Enemy | None]:
-    step = 4.0
-    attack = new_attack_id()
-    for i in range(1, int(C.CANNON_RANGE / step) + 1):
-        px, py = x + dx * step * i, y + dy * step * i
-        if world.room.is_solid(math.floor(px / C.TILE), math.floor(py / C.TILE)):
-            return px, py, None
+@dataclass
+class Pellet:
+    """One Hand Cannon pellet: a projectile with no gravity and a constant speed.
+
+    Damage depends on how far it has flown: full up to CANNON_FALLOFF_1, then less up
+    to CANNON_FALLOFF_2, then less again until CANNON_MAX_RANGE. It stops at the first
+    wall or enemy.
+    """
+    x: float
+    y: float
+    vx: float
+    vy: float
+    attack_id: int
+    travelled: float = 0.0
+    alive: bool = True
+
+    @property
+    def tier(self) -> int:
+        """0 = full damage, 1 = after the first falloff, 2 = after the second."""
+        if self.travelled <= C.CANNON_FALLOFF_1:
+            return 0
+        return 1 if self.travelled <= C.CANNON_FALLOFF_2 else 2
+
+    def update(self, dt: float, world: World) -> None:
+        speed = math.hypot(self.vx, self.vy)
+        dx, dy = self.vx / speed, self.vy / speed
+        todo = speed * dt
+        while todo > 0 and self.alive:
+            step = min(8.0, todo)          # small steps so it can't skip through an enemy or a tile
+            todo -= step
+            self.x += dx * step
+            self.y += dy * step
+            self.travelled += step
+            if world.room.is_solid(math.floor(self.x / C.TILE), math.floor(self.y / C.TILE)):
+                world.particles.ring(self.x, self.y, 1, 5, 0.06)
+                self.alive = False
+            elif self.travelled >= C.CANNON_MAX_RANGE:
+                self.alive = False
+            else:
+                self._hit_enemies(world, dx, dy)
+
+    def _hit_enemies(self, world: World, dx: float, dy: float) -> None:
         for enemy in world.enemies:
-            if not enemy.dead and not enemy.dying and enemy.hurtbox.collidepoint(px, py):
-                if enemy.hit_memory.first_hit(attack):
-                    return px, py, enemy
-    return x + dx * C.CANNON_RANGE, y + dy * C.CANNON_RANGE, None
+            if enemy.dead or enemy.dying or not enemy.hurtbox.collidepoint(self.x, self.y):
+                continue
+            if enemy.hit_memory.first_hit(self.attack_id):
+                k = C.CANNON_FALLOFF_MULTS[self.tier]
+                hit_enemy(world, enemy, C.CANNON_PELLET_DAMAGE * k, dx * C.CANNON_KNOCKBACK * k,
+                          dy * C.CANNON_KNOCKBACK * k, (self.x, self.y), 1 if dx >= 0 else -1,
+                          hitstop=0, shake=0.0, sparks=3)
+                self.alive = False
+                return

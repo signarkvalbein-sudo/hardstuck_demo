@@ -31,7 +31,7 @@ def new_attack_id() -> int:
 class Hitbox:
     rect: pygame.Rect
     attack_id: int
-    kind: str                   # "punch" or "slam"
+    kind: str                   # "punch", "slam" or "quake"
     damage: float
     knockback: tuple[float, float]
     origin_x: float = 0.0       # radial knockback pushes away from here
@@ -39,6 +39,8 @@ class Hitbox:
     overhealth: bool = True     # The Best Defense: ability hits give overhealth
     stops_attacker: bool = False  # the punch stops at the first enemy it hits
     splash: float = 0.0         # empowered punch: also hits enemies this close to the target
+    hitstop: int = C.HITSTOP_HIT    # freeze ticks per enemy hit
+    shake: float = C.SHAKE_HIT
 
 
 class HitMemory:

@@ -115,6 +115,19 @@ SLAM_HITBOX_HEIGHT = 40      # the shockwave hits things this close to the floor
 SLAM_HITBOX_TIME = 0.1
 SLAM_SLOW_TIME = 1.5
 SLAM_SLOW_MULT = 0.5
+# Quake wave: every slam landing also sends a wave forward along the floor.
+SLAM_WAVE_SPEED = 720.0      # px/s along the floor
+SLAM_WAVE_DISTANCE = 288.0   # 9 tiles, then it dies out (also stops at walls and ledge edges)
+SLAM_WAVE_DAMAGE = 15.0      # an enemy already hit by the landing shockwave isn't hit again
+SLAM_WAVE_KNOCKBACK = 90.0   # slight push in the wave's direction...
+SLAM_WAVE_LIFT = 110.0       # ...and a small hop
+SLAM_WAVE_WIDTH = 28         # hitbox width at the front of the wave
+SLAM_WAVE_HEIGHT = 40        # and height above the floor
+SLAM_WAVE_HITSTOP = 2        # a tiny freeze per enemy hit (a punch is 8)
+SLAM_WAVE_SHAKE = 0.04
+SLAM_WAVE_STEP = 16          # px the wave can climb or drop per step (slopes, stairs, small steps)
+SLAM_WAVE_TRAIL_EVERY = 12.0 # a glowing floor crack every N px travelled...
+SLAM_WAVE_CRACK_LIFE = 0.4   # ...fading over this long
 CONTACT_SHRINK = 4           # enemy bodies hurt you only this far inside their outline
 
 # --- Hand Cannon ----------------------------------------------------------------
@@ -122,14 +135,19 @@ CANNON_PELLETS = 5
 CANNON_SHOTS = 4
 CANNON_RELOAD = 0.65         # one shot refills every this many seconds
 CANNON_FIRE_INTERVAL = 0.22  # minimum time between shots
-CANNON_RANGE = 192.0         # ~6 tiles
+CANNON_RANGE = 192.0         # the old hitscan reach; the falloff distances are based on it
 CANNON_SPREAD = 8.0          # degrees from the centre line to the outer pellets
 CANNON_PELLET_DAMAGE = 6.0
 CANNON_KNOCKBACK = 60.0
-CANNON_TRACER_TIME = 0.04    # tracers vanish within 2-3 frames
+# Pellets are projectiles: no gravity, constant speed, damage drops off with distance.
+CANNON_PELLET_SPEED = 1500.0
+CANNON_FALLOFF_1 = 1.5 * CANNON_RANGE   # 288 px: full damage up to here...
+CANNON_FALLOFF_2 = 5.0 * CANNON_RANGE   # 960 px: ...then CANNON_FALLOFF_MULTS[1] up to here...
+CANNON_FALLOFF_MULTS = (1.0, 0.5, 0.25) # ...then the last one (also scales knockback)
+CANNON_MAX_RANGE = 1600.0    # gone after this far (50 tiles)
 
 # --- Power Block + Empowered Punch -----------------------------------------------
-BLOCK_MAX_TIME = 2.5         # hold L / right mouse up to this long
+BLOCK_MAX_TIME = 5.0         # hold L / right mouse up to this long
 BLOCK_COOLDOWN = 4.0         # starts when the block ends
 BLOCK_DAMAGE_MULT = 0.25     # damage taken from the front while blocking (-75 %)
 BLOCK_MOVE_MULT = 0.35       # walk speed while blocking
@@ -137,7 +155,7 @@ BLOCK_PUSHBACK = 160.0       # shove from a blocked hit (instead of the HURT stu
 BLOCK_PUSHBACK_TIME = 0.12
 BLOCK_INVULN = 0.25          # short grace after a blocked hit so one attack counts once
 EMPOWER_THRESHOLD = 100.0    # blocked damage (counted before the reduction) needed...
-EMPOWER_TIME = 4.0           # ...to be Empowered this long (or until the next punch)
+EMPOWER_TIME = 20.0          # ...to be Empowered this long (or until the next punch)
 EMPOWER_SPEED_MULT = 1.4     # empowered punch: dash speed...
 EMPOWER_DISTANCE_MULT = 1.5  # ...and distance
 EMPOWER_SPLASH_RADIUS = 64.0 # also hits every enemy this close to the one it connects with
@@ -205,7 +223,7 @@ PROJECTILE_LIFE = 4.0
 HIDE_SYSTEM_CURSOR = True    # the game draws its own crosshair instead
 CROSSHAIR_RADIUS = 7
 AIM_LINE_START = 24          # the dotted aim line starts this far from the player...
-AIM_DOT_SPACING = 10         # ...has a dot every N px and ends at CANNON_RANGE
+AIM_DOT_SPACING = 10         # ...has a dot every N px and ends where the pellet damage first drops off
 SLAM_PREVIEW_EVERY = 3       # the dotted slam-arc preview draws a dot every N simulated steps
 
 # --- Currency ---------------------------------------------------------------------
@@ -241,16 +259,89 @@ LAND_DUST_SPEED = 700.0      # landing faster than this kicks up dust
 SLIDE_SPARK_EVERY = 3        # sparks along the slope every N steps while sliding
 MAX_PARTICLES = 500
 
+# --- Area palettes (from the brief, dark -> light) + accent and fog -------------
+# Each area is one hue in 6 shades. The accent is the colour of its lamps and
+# motes; the fog is what the background fades into.
+AREA_PALETTES = {
+    1: {"name": "abandoned crossroads",
+        "shades": ("#090a13", "#0e142b", "#192246", "#2d386b", "#4f5ea1", "#8191d8"),
+        "accent": "#c4d2ff", "fog": "#3c4a8a"},
+    2: {"name": "overgrown path",
+        "shades": ("#010103", "#070d18", "#0b182b", "#172c42", "#284a62", "#3a6e7c"),
+        "accent": "#a6f0d2", "fog": "#24525e"},
+    3: {"name": "crystal mines",
+        "shades": ("#413475", "#6c59aa", "#8c66b6", "#b289d1", "#dbb4e2", "#f6e8f8"),
+        "accent": "#ffd6f4", "fog": "#9a7ac4"},
+}
+TEST_AREA = 1                # the palette the test room uses
+
+# --- Depth bands (Stage 5) -----------------------------------------------------
+# Parallax: a band at depth d moves d times as fast as the camera.
+DEPTH_FAR = 0.3              # faintest shapes dissolving into fog
+DEPTH_BG = 0.6               # paler, low contrast, fogged
+DEPTH_SHAFTS = 0.8           # light shafts sit between the background and the play layer
+DEPTH_FG = 1.3               # near-black blurred silhouettes in front
+BG_SEED = 7                  # same seed = same decoration every run
+FAR_SPACING = (150, 260)     # px between far-background shapes
+BG_SPACING = (110, 220)      # px between background shapes
+FAR_FOG_MIX = 0.72           # how far far-background shapes are blended into the fog (0..1)
+BG_FOG_MIX = 0.45
+FG_SPACING = (260, 520)      # px between foreground clumps along the bottom edge
+FG_TALL_EVERY = (900, 1500)  # px between the tall foreground vines that cross the whole screen
+FG_BLUR = 6                  # cheap_blur factor for foreground silhouettes
+TILE_RIM = 3                 # px pale rim on edges that face the air
+TILE_OUTLINE = 3             # px ink line around every edge that faces the air
+INK_OUTLINE = 3              # px dark outline around every character sprite
+
+# --- Light and atmosphere (Stage 5) ----------------------------------------------
+FOG_MAX_ALPHA = 165          # fog between background and play layer, thicker lower down
+VIGNETTE_STRENGTH = 190      # alpha at the very corners
+VIGNETTE_START = 0.45        # 0 = darkening starts at the centre, ~0.9 = only at the edges
+SHAFT_COUNT_PER_1000PX = 1.4 # diagonal light shafts per 1000 px of room width
+SHAFT_WIDTH = (50, 130)
+SHAFT_ANGLE = 18             # degrees from vertical
+SHAFT_STRENGTH = 0.42        # brightness added at a shaft's centre (0..1 of the accent colour)
+LAMP_SPACING = (11, 18)      # tiles between lamp posts on long floors
+LAMP_HEIGHT = 84             # px from floor to lantern
+LAMP_GLOW_RADIUS = 92
+LAMP_GLOW_STRENGTH = 0.80    # 0..1 of the accent colour
+LAMP_FLICKER = 0.06          # small brightness wobble
+GAUNTLET_GLOW_RADIUS = 30    # normal; grows with charge...
+GAUNTLET_GLOW_CHARGED = 54   # ...up to this at full charge
+GAUNTLET_GLOW_STRENGTH = 0.75
+HURT_DIM_TIME = 0.45         # when you're hit, an extra vignette darkens the screen edges...
+HURT_VIGNETTE_STRENGTH = 90  # ...this dark at the corners at first, fading out over HURT_DIM_TIME
+HURT_VIGNETTE_START = 0.55   # where the darkening starts (0 = centre, ~0.9 = the edges)
+
+# --- Ambient particles (Stage 5) ---------------------------------------------------
+MOTES = ((0.6, 34, 1.2), (1.0, 18, 1.8), (1.3, 8, 3.0))  # (depth, count, size) per layer
+MOTE_SPEED = (6.0, 18.0)     # px/s drift
+MOTE_RISE = 8.0              # px/s upward drift on average
+MOTE_BRIGHTNESS = (0.25, 0.7)
+
+# --- Characters (Stage 5) ------------------------------------------------------------
+ANIM_FPS = 10                # characters animate choppier than the camera (like hand-drawn frames)
+COLOR_INK = (5, 5, 10)               # outline colour for all ink art
+# Player: a gauntlet brawler in Hollow Knight values. Dark ink body, pale bone armour
+# plates and a pale mask (the brightest thing in the game); the gauntlet's energy lines
+# are the only glowing part (their colour is COLOR_GAUNTLET / COLOR_EMPOWER).
+COLOR_PLAYER_FACE = (246, 248, 255)  # mask
+COLOR_PLAYER_ARMOR = (218, 222, 238) # chest plate, shoulder pauldron, knee guards, gauntlet plates
+COLOR_PLAYER_ARMOR_SHADE = (150, 156, 188)
+COLOR_PLAYER_BODY = (36, 38, 58)     # undersuit, arms, legs (near-black ink blue)
+COLOR_PLAYER_SASH = (92, 40, 58)     # the cloth at the waist: muted wine, never brighter than the armour
+COLOR_GAUNTLET_SHELL = (46, 44, 62)  # dark metal of the gauntlet
+COLOR_CANNON = (120, 126, 156)       # Hand Cannon barrel on the left forearm
+COLOR_ENEMY_LEGS = (34, 36, 54)
+COLOR_ENEMY_SHELL = (74, 82, 128)    # lighter rim on enemy bodies
+COLOR_LAMP = (250, 250, 255)         # lantern core: drawn white-hot
+COLOR_INK_SPLASH = (6, 6, 12)        # black ink blobs on hits
+
 # --- Colours (Area 1 palette from the brief, dark -> light) --------------------
-AREA1 = [_hex(c) for c in ("#090a13", "#0e142b", "#192246", "#2d386b", "#4f5ea1", "#8191d8")]
-COLOR_BG = AREA1[0]
-COLOR_TILE = AREA1[2]
+AREA1 = [_hex(c) for c in AREA_PALETTES[1]["shades"]]
 COLOR_TILE_EDGE = AREA1[4]
-COLOR_LABEL = AREA1[3]
 COLOR_DUST = AREA1[5]
-COLOR_OUTLINE = (6, 7, 14)
-COLOR_PLAYER = (226, 232, 248)       # the brightest shape on screen
-COLOR_PLAYER_ARM = (170, 180, 210)
+COLOR_OUTLINE = COLOR_INK
 COLOR_GAUNTLET = (196, 86, 60)       # warm orange-red glow (normal state)
 COLOR_GAUNTLET_HOT = (255, 214, 170) # gauntlet colour at full charge
 COLOR_WHITE = (255, 255, 255)
@@ -265,13 +356,12 @@ COLOR_TECH_BHOP = (255, 226, 120)
 COLOR_TECH_SLIDE = (230, 160, 255)
 COLOR_SHOCKWAVE = (235, 240, 255)
 # Enemies: dark bodies, pale faces, orange = danger (eyes, telegraphs, projectiles).
-COLOR_ENEMY_BODY = (52, 56, 92)
+COLOR_ENEMY_BODY = (38, 42, 72)
 COLOR_ENEMY_FACE = (205, 210, 228)
 COLOR_DANGER = (255, 140, 50)
 COLOR_DANGER_HOT = (255, 210, 140)
 COLOR_STUN = (255, 240, 170)
 COLOR_SLOW = (130, 170, 255)
-COLOR_CRACK = (8, 9, 18)
 COLOR_PICKUP = (236, 226, 190)
 # HUD: small and monochrome.
 COLOR_HUD = (226, 232, 248)
@@ -291,6 +381,24 @@ COLOR_DEBUG_PROBE = (255, 90, 90)
 COLOR_DEBUG_GRID = (20, 26, 50)
 COLOR_DEBUG_GRID_TEXT = (70, 84, 140)
 COLOR_DEBUG_PREVIEW = (255, 230, 120)
+
+# --- Impact frames (Stage IF-1) ------------------------------------------------------
+# A short burst of stylised ink frames when an Empowered punch connects. The world is
+# frozen while it plays; key presses wait and run on the first tick afterwards.
+IMPACT = {
+    "enabled": True,
+    "tint": {"empowered_punch": (120, 90, 255)},  # the attack's colour (meteor comes in IF-3)
+    "paper": (242, 238, 228),            # silhouette background
+    "ink": (12, 10, 18),                 # silhouette actors
+    "terrain": (206, 200, 190),          # the room as a faint grey shape on the paper
+    "dark_level": 0.30,                  # the dark beat: the real frame at 30 % brightness
+    "dark_glow_radius": 34,              # small glow growing at the contact point in the dark beat
+    "star_length": 74,                   # four-point star on the contact point: long arms along the blow...
+    "star_height": 34,                   # ...shorter arms across it...
+    "star_waist": 6,                     # ...and this thick in the middle
+    "beats": {"dark": 6, "silhouette": 10},  # ticks at 120 Hz (50 ms + 83 ms)
+    "cancel_window": 0.15,               # s after the freeze in which a jump still cancels the punch
+}
 
 # --- Key bindings (each action can have several keys) --------------------------
 KEYS = {
