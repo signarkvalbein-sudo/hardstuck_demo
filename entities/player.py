@@ -24,7 +24,8 @@ from core.input import Input
 from core.physics import Body, TileGrid, move_and_collide, touching_ground
 from core.timers import Countdown
 from combat.player_hits import HurtMixin
-from entities.abilities import BlockMixin, CannonMixin, PunchMixin, SlamMixin
+from entities.abilities import BlockMixin, PunchMixin, SlamMixin
+from entities.cannon import CannonMixin
 from entities.states import GROUNDED, State
 
 
@@ -58,6 +59,7 @@ class Player(PunchMixin, SlamMixin, BlockMixin, CannonMixin, HurtMixin):
         self._step = 0
         self._fall_speed = 0.0          # vy just before the last move (landing dust, slam landing)
         self._dt = 1.0 / C.UPDATE_HZ
+        self.abilities: set[str] = set(C.START_ABILITIES)   # slam and block come from altars
 
         # Rocket Punch
         self.charge = 0.0               # seconds held in PUNCH_CHARGE

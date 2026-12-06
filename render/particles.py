@@ -50,6 +50,11 @@ class ParticlePool:
         self._light: pygame.Surface | None = None    # black canvas for the additive pass
         self._dirty: pygame.Rect | None = None
 
+    def clear(self) -> None:
+        """Remove every particle (on a room change)."""
+        for p in self._items:
+            p.alive = False
+
     def emit(self, kind: str, x: float, y: float, **kw: float | Color) -> None:
         # Round-robin: if the pool is full, the oldest particle gets reused.
         p = self._items[self._next]

@@ -25,15 +25,16 @@ KEY = (255, 0, 255)         # "transparent" colour of the play layer; never used
 CORNER = 7                  # px radius of rounded outer corners
 
 
-def render_play_layer(room, pal: Palette) -> pygame.Surface:
-    """Draw every solid tile, slope and sign of a room into one keyed surface."""
+def render_play_layer(room, pal: Palette, seed: int = C.BG_SEED) -> pygame.Surface:
+    """Draw every solid tile, slope and sign of a room into one keyed surface.
+    Breakable walls are left out: render/props.py draws them, so they can disappear."""
     surf = pygame.Surface((room.pixel_w, room.pixel_h)).convert()
     surf.fill(KEY)
     surf.set_colorkey(KEY)
-    rng = random.Random(C.BG_SEED + 2)
+    rng = random.Random(seed + 2)
     for r in range(room.rows):
         for c in range(room.cols):
-            if room.is_solid(c, r):
+            if room.drawn_solid(c, r):
                 _solid_tile(surf, room, pal, c, r, rng)
             elif room.slope_at(c, r) is not None:
                 _slope_tile(surf, room, pal, c, r)
@@ -45,7 +46,7 @@ def _open(room, c: int, r: int) -> bool:
     """Air: not solid and not a slope (outside the room counts as solid, except below it)."""
     if r >= room.rows:
         return False
-    return not room.is_solid(c, r) and room.slope_at(c, r) is None
+    return not room.drawn_solid(c, r) and room.slope_at(c, r) is None
 
 
 def _solid_tile(surf: pygame.Surface, room, pal: Palette, c: int, r: int, rng: random.Random) -> None:

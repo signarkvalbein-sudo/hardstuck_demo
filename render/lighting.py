@@ -70,12 +70,12 @@ class _Shaft:
 
 
 class Lighting:
-    def __init__(self, palette: Palette, room_w: int, room_h: int) -> None:
+    def __init__(self, palette: Palette, room_w: int, room_h: int, seed: int = C.BG_SEED) -> None:
         self.palette = palette
         self.fog = _make_fog(palette.fog)
         self.vignette = _make_vignette(C.VIGNETTE_STRENGTH, C.VIGNETTE_START)
         self.hurt_vignette = _make_vignette(C.HURT_VIGNETTE_STRENGTH, C.HURT_VIGNETTE_START)
-        self.shafts = _make_shafts(palette, room_w, room_h)
+        self.shafts = _make_shafts(palette, room_w, room_h, seed)
 
     # --- drawing, in the order world.draw calls them ------------------------------------
     def draw_fog(self, view: pygame.Surface) -> None:
@@ -140,11 +140,13 @@ def _make_vignette(strength: int, start: float) -> pygame.Surface:
     return pygame.transform.smoothscale(small, (C.VIEW_W, C.VIEW_H)).convert_alpha()
 
 
-def _make_shafts(palette: Palette, room_w: int, room_h: int) -> list[_Shaft]:
-    """Long soft diagonal strips of light, placed across the room at DEPTH_SHAFTS."""
-    rng = random.Random(C.BG_SEED + 1)
+def _make_shafts(palette: Palette, room_w: int, room_h: int, seed: int) -> list[_Shaft]:
+    """Long soft diagonal strips of light, placed across the room at DEPTH_SHAFTS
+    (more of them in tall rooms, spread over the height)."""
+    rng = random.Random(seed + 1)
     band_w, band_h = band_size(C.DEPTH_SHAFTS, room_w, room_h)
-    count = max(1, round(room_w / 1000 * C.SHAFT_COUNT_PER_1000PX))
+    tall = max(1.0, band_h / C.VIEW_H)
+    count = max(1, round(room_w / 1000 * C.SHAFT_COUNT_PER_1000PX * tall ** 0.5))
     color = mix(palette.accent, palette.fog, 0.35)
     shafts = []
     for i in range(count):
@@ -155,7 +157,7 @@ def _make_shafts(palette: Palette, room_w: int, room_h: int) -> list[_Shaft]:
         surf = pygame.transform.rotate(surf, -C.SHAFT_ANGLE * rng.uniform(0.8, 1.2))
         x = (i + rng.uniform(0.1, 0.9)) * band_w / count - surf.get_width() / 2
         # Hang from above the usual view so the shaft fades out towards the floor.
-        y = band_h - C.VIEW_H - surf.get_height() * rng.uniform(0.25, 0.45)
+        y = rng.uniform(0, band_h - C.VIEW_H) - surf.get_height() * rng.uniform(0.25, 0.45)
         shafts.append(_Shaft(surf, x, y))
     return shafts
 

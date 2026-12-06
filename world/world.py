@@ -1,7 +1,7 @@
 """The world: the current room and everything in it (player, enemies, pickups, effects).
 
-Stage 6 will add the room graph, transitions and benches here. For now it holds
-the single test room.
+Rooms come from the atlas (world/atlas.py). Moving between them, pits, death and benches
+are in world/travel.py; what props do is in world/props.py; event effects in world/cues.py.
 """
 from __future__ import annotations
 
@@ -10,50 +10,53 @@ import random
 import pygame
 
 import config as C
-from combat.damage import Crack, DamageNumber, Pellet, fire_cannon, resolve_combat, wall_slam
+from combat.damage import Crack, DamageNumber, Pellet, resolve_combat
 from combat.impact_frames import ImpactDirector, ImpactEvent, ImpactSequence, Layers, build_sequence
-from combat.quake import QuakeWave, floor_at
+from combat.quake import QuakeWave
 from core.camera import Camera
 from core.input import Input
 from core.timers import Countdown, HitStop
-from entities.enemies import Enemy, EnemyEvent, Pickup, Projectile, spawn_enemies
-from entities.player import Player, PlayerEvent
+from entities.enemies import Enemy, Pickup, Projectile
+from entities.ghost import Ghost
+from entities.player import Player
 from entities.states import State
 from render.art import draw_player, player_glows, prepare_player_sprites
 from render.art_enemies import (draw_crack, draw_enemy, draw_pickup, draw_projectile, enemy_glows,
                                  prepare_enemy_sprites, projectile_glow)
 from render.effects import draw_pellet, draw_quake, prepare_effect_sprites, quake_glow
 from render.impact_draw import draw_return_bloom
-from render.layers import RoomLayers
-from render.lighting import Lighting
-from render.palettes import palette
-from render.particles import AmbientMotes, ParticlePool
+from render.particles import ParticlePool
+from render.props import draw_prop, draw_walls, prop_glows
 from ui.hud import Hud, draw_aim
-from world.room import TEST_LABELS, TEST_ROOM, Room
+from ui.map_screen import MapScreen
+from ui.menus import Banner, ShopMenu, draw_prompt, prepare_fonts
+from world.atlas import Atlas
+from world.cues import on_enemy_event, on_player_event
+from world.props import hit_caches, interact, nearby_prop, prompt_for
+from world.save import SaveData
+from world.travel import Fade, TravelMixin, new_scene_cache
 
 
-class World:
-    def __init__(self, inp: Input) -> None:
+class World(TravelMixin):
+    def __init__(self, inp: Input, save: SaveData | None = None) -> None:
         self.input = inp
-        self.room = Room(TEST_ROOM, TEST_LABELS)
-        self.checkpoint = self.room.start
-        self.player = Player(self.checkpoint.x, self.checkpoint.y)
-        self.camera = Camera()
-        self.particles = ParticlePool()
-        # Stage 5 look: one palette per area, four depth bands, faked light, ambient motes.
-        self.palette = palette(C.TEST_AREA)
-        self.layers = RoomLayers(self.room, self.palette)
-        self.lighting = Lighting(self.palette, self.room.pixel_w, self.room.pixel_h)
-        self.motes = AmbientMotes(self.palette)
+        self.save = save or SaveData()
+        self.atlas = Atlas()
         prepare_player_sprites()
         prepare_enemy_sprites()
         prepare_effect_sprites()
+        prepare_fonts()
+        self.player = Player(0, 0)
+        self.player.abilities = set(self.save.abilities)
+        self.currency = self.save.currency
+        self.camera = Camera()
+        self.particles = ParticlePool()
         self.hurt_dim = Countdown()         # a dark vignette flashes briefly when you're hit
         self.time = 0.0
         self.hitstop = HitStop()
         self.hud = Hud()
-        self.currency = 0
         self.enemies: list[Enemy] = []
+        self.ghost: Ghost | None = None
         self.projectiles: list[Projectile] = []
         self.pickups: list[Pickup] = []
         self.damage_numbers: list[DamageNumber] = []
@@ -65,36 +68,83 @@ class World:
         self.impact_director = ImpactDirector()
         self.ticks = 0                       # every fixed step, frozen or not (impact fatigue clock)
         self.debug_empower = False           # F2 test aid: the player stays Empowered
-        self.reset_enemies()
+        self.fade = Fade()
+        self.banner: Banner | None = None
+        self.area_title: Banner | None = None
+        self.overlay: ShopMenu | MapScreen | None = None   # a menu that pauses the world
+        self.safe_spot: tuple[float, float] | None = None
+        self.return_to: tuple[str, float, float] | None = None   # where F4 brings you back
+        self._scenes = new_scene_cache()
+        self.room = None
+        room_id = self.save.room if self.save.room in self.atlas.infos else C.START_ROOM
+        self._load_room(room_id)
+        if self.save.x is not None and room_id == self.save.room:
+            self.player.body.x, self.player.body.y = self.save.x, self.save.y
+        else:
+            s = self.room.start or self.room.spawns[0]
+            self.player.body.x, self.player.body.y = s.x, s.y
         self._snap_camera()
 
-    def _snap_camera(self) -> None:
-        cx, cy = self.player.center
-        self.camera.snap(cx, cy, self.player.facing, self.room.pixel_w, self.room.pixel_h)
+    # --- saving, banners, menus --------------------------------------------------------
+    def write_save(self) -> None:
+        save, b = self.save, self.player.body
+        if self.room.info.pos is not None:
+            save.room, save.x, save.y = self.room.id, b.x, b.y
+        elif self.return_to is not None:
+            save.room, save.x, save.y = self.return_to
+        save.currency = self.currency
+        save.abilities = sorted(self.player.abilities)
+        save.write()
 
-    def reset_enemies(self) -> None:
-        self.enemies = spawn_enemies(self.room.enemy_spawns)
-        self.projectiles.clear()
-        self.pickups.clear()
-        self.cracks.clear()
-        self.quakes.clear()
-        self.pellets.clear()
+    def show_banner(self, title: str, line: str = "", short: bool = False) -> None:
+        t = C.BANNER_TIME * (0.6 if short else 1.0)
+        self.banner = Banner(title, line, t, t, size=24 if short else 34)
+        self.area_title = None              # never two titles on top of each other
 
-    def respawn(self) -> None:
-        """Back to the checkpoint with full masks; enemies come back (until benches in Stage 6)."""
-        self.player.respawn(self.checkpoint.x, self.checkpoint.y)
-        self.reset_enemies()
+    def open_shop(self) -> None:
+        self.overlay = ShopMenu(self)
+
+    def open_map(self) -> None:
+        self.overlay = MapScreen(self)
+
+    def unlock_all(self) -> None:
+        """F3 test aid: every ability, and the altars count as taken."""
+        self.player.abilities = set(C.ALL_ABILITIES)
+        self.save.abilities = list(C.ALL_ABILITIES)
+        for prop in self.room.props_of("altar"):
+            prop.used = True
+        self.show_banner("All abilities unlocked (F3)", short=True)
+
+    def toggle_test_room(self) -> None:
+        """F4 test aid: the Stage 1-5 test room, and back to where you were."""
+        b = self.player.body
+        if self.room.info.pos is None and self.return_to is not None:
+            room_id, x, y = self.return_to
+            self.return_to = None
+            self._load_room(room_id)
+            b.x, b.y = x, y
+        else:
+            self.return_to = (self.room.id, b.x, b.y)
+            self._load_room(C.TEST_ROOM_ID)
+            s = self.room.start or self.room.spawns[0]
+            b.x, b.y = s.x, s.y
+        b.vx = b.vy = 0.0
         self._snap_camera()
 
-    # --- freezing: hit-stop and impact frames -------------------------------------------
+    # --- freezing: hit-stop, impact frames and fades -----------------------------------
     def frozen(self) -> bool:
-        """True while hit-stop or the still beats of an impact sequence hold the world."""
-        return self.hitstop.ticks > 0 or (self.impact is not None and self.impact.frozen)
+        """True while hit-stop, the still beats of an impact sequence or a fade-out hold the world."""
+        return (self.hitstop.ticks > 0 or (self.impact is not None and self.impact.frozen)
+                or self.fade.blocking)
 
     def tick_frozen(self) -> None:
         """One fixed step while frozen: count down; Input keeps any presses for later.
         (A hit-stop during the return beat pauses the return too.)"""
         self.ticks += 1
+        dt = 1.0 / C.UPDATE_HZ
+        if self.fade.blocking:
+            self.fade.tick(dt)
+            return
         if self.hitstop.ticks > 0:
             self.hitstop.ticks -= 1
         if self.impact is not None and self.impact.frozen:
@@ -132,6 +182,7 @@ class World:
         draw_player(actors, self.player, ox, oy)
         terrain = pygame.Surface((C.VIEW_W, C.VIEW_H), pygame.SRCALPHA)
         self.layers.draw_play(terrain, ox, oy)
+        draw_walls(terrain, self.room, self.palette, ox, oy)
         return Layers(scene, actors, terrain)
 
     # --- update ------------------------------------------------------------------------
@@ -139,10 +190,14 @@ class World:
         """One fixed step. `dt` moves the player; `wdt` (slower during an impact's return
         beat) moves everything else."""
         self.ticks += 1
+        self.fade.tick(dt)                  # the fade-in runs while you play
         wdt = dt * self._world_time_scale()
-        if self.input.pressed("reset"):
-            self.respawn()
         p = self.player
+        if self.input.pressed("reset"):
+            self.return_to_safe_spot()
+        prop = nearby_prop(self)
+        if prop is not None and self.input.pressed("interact") and p.state in (State.IDLE, State.RUN):
+            interact(self, prop)
         if self.debug_empower:              # F2 test mode: Empowered, no punch cooldown
             if not p.empowered.active:
                 p.empowered.start(C.EMPOWER_TIME)
@@ -154,17 +209,16 @@ class World:
 
         for enemy in self.enemies:
             enemy.update(wdt, p, self.room)
-            while enemy.events:
-                self._on_enemy_event(enemy, enemy.events.pop(0))
+            self._handle_enemy_events(enemy)
         for proj in self.projectiles:
             proj.update(wdt, self.room)
         self._update_attacks(wdt)
 
         resolve_combat(self)
+        hit_caches(self)
         self._handle_player_events()        # combat can make the player emit "hurt"
         for enemy in self.enemies:          # ...and enemies emit "die"
-            while enemy.events:
-                self._on_enemy_event(enemy, enemy.events.pop(0))
+            self._handle_enemy_events(enemy)
 
         for pickup in self.pickups:
             pickup.update(wdt, self.room, p)
@@ -181,10 +235,11 @@ class World:
             back = p.body.x if p.facing > 0 else p.body.x + p.body.w
             self.particles.streak(back, p.body.y + random.uniform(8, p.body.h - 8),
                                   p.facing, random.uniform(24, 60))
-        if p.on_ground:
-            self.checkpoint = self.room.checkpoint_for(p.center[0], p.body.y)
-        if p.body.y > self.room.pixel_h + C.FALL_RESPAWN_MARGIN or p.health.masks <= 0:
-            self.respawn()
+        self.update_safe_spot()
+        if p.health.masks <= 0:
+            self.die()
+        elif not self.fade.phase:
+            self.check_exits()
 
         cx, cy = p.center
         self.camera.update(dt, cx, cy, p.facing, self.room.pixel_w, self.room.pixel_h)
@@ -192,6 +247,13 @@ class World:
         self.motes.update(wdt)
         self.hurt_dim.tick(dt)
         self.time += wdt
+        for banner in (self.banner, self.area_title):
+            if banner is not None:
+                banner.update(dt)
+        if self.banner is not None and self.banner.done:
+            self.banner = None
+        if self.area_title is not None and self.area_title.done:
+            self.area_title = None
         for item in self.damage_numbers:
             item.life -= wdt
             item.y -= 40 * wdt
@@ -211,97 +273,20 @@ class World:
 
     def _handle_player_events(self) -> None:
         for event in self.player.events:
-            self._on_player_event(event)
+            on_player_event(self, event)
         self.player.events.clear()
 
-    def _on_enemy_event(self, enemy: Enemy, e: EnemyEvent) -> None:
-        fx = self.particles
-        if e.kind == "wall_slam":
-            wall_slam(self, enemy, e.x, e.y, e.direction)
-        elif e.kind == "die":
-            for _ in range(random.randint(*enemy.DROP)):
-                self.pickups.append(Pickup(e.x, e.y))
-            fx.ring(e.x, e.y, 8, 40, 0.25)
-            fx.dust(e.x, e.y, 14, 0, color=C.COLOR_ENEMY_FACE)
-        elif e.kind == "shoot":
-            self.projectiles.append(Projectile(e.x, e.y, *e.velocity))
-            fx.ring(e.x, e.y, 3, 10, 0.1, color=C.COLOR_DANGER)
-        elif e.kind == "heavy_smash":
-            fx.shockwave(e.x, e.y)
-            fx.dust(e.x, e.y, 12, e.direction)
-            fx.rocks(e.x, e.y, 10)
-            self.camera.add_shake(C.SHAKE_HEAVY_SMASH)
-
-    def _on_player_event(self, e: PlayerEvent) -> None:
-        """Turn player events into the visible cues (and the cannon shot)."""
-        fx = self.particles
-        p = self.player
-        if e.kind == "jump":
-            fx.dust(e.x, e.y, 4)
-        elif e.kind == "land" and e.strength > C.LAND_DUST_SPEED:
-            fx.dust(e.x, e.y, 6)
-        elif e.kind == "full_charge":
-            fx.ring(e.x, e.y, 4, 30, 0.2)
-            fx.sparks(e.x, e.y, 6, -p.facing)
-        elif e.kind == "punch" and p.on_ground:
-            fx.dust(e.x, e.y, 5, -e.direction)
-        elif e.kind == "wall_hit":
-            fx.sparks(e.x, e.y, 14, e.direction)
-            fx.ring(e.x, e.y, 6, 26 + 20 * e.strength, 0.18)
-            fx.dust(e.x, e.y + 20, 6, -e.direction)
-            self.camera.add_shake(C.SHAKE_WALL_PUNCH * (0.5 + 0.5 * e.strength))
-        elif e.kind == "jump_cancel":
-            fx.ring(e.x, e.y, 10, 34, 0.2)
-            fx.dust(e.x, e.y + p.body.h / 2, 10, -e.direction)
-            if e.strength:  # uncharged boost: a puff in the tech colour too
-                fx.dust(e.x, e.y, 5, -e.direction, color=C.COLOR_TRAIL_TECH)
-        elif e.kind == "slam_start":
-            fx.dust(e.x, e.y, 6, -e.direction)
-        elif e.kind == "slam_cancel":
-            fx.ring(e.x, e.y, 10, 34, 0.2, color=C.COLOR_TECH_SLAM_CANCEL)
-            fx.dust(e.x, e.y, 8, 0, color=C.COLOR_TECH_SLAM_CANCEL)
-        elif e.kind == "slam_land":
-            fx.shockwave(e.x, e.y)
-            floor = floor_at(self.room, e.x, e.y)
-            if floor is not None:   # the quake wave runs forward along the floor
-                self.quakes.append(QuakeWave(e.x, floor, e.direction or p.facing, p.shockwave_attack))
-            fx.dust(e.x, e.y, 10)
-            fx.rocks(e.x, e.y, 8)
-            self.camera.add_shake(C.SHAKE_SLAM)
-        elif e.kind == "bhop":
-            fx.ring(e.x, e.y - 6, 8, 40, 0.25, color=C.COLOR_TECH_BHOP)
-            fx.dust(e.x, e.y, 10, e.direction, color=C.COLOR_TECH_BHOP)
-        elif e.kind == "slide_start":
-            fx.sparks(e.x, e.y, 12, e.direction, color=C.COLOR_TECH_SLIDE)
-        elif e.kind == "slide":
-            fx.sparks(e.x - e.direction * 10, e.y, 2, e.direction, color=C.COLOR_TECH_BHOP)
-        elif e.kind == "cannon":
-            fire_cannon(self, e.x, e.y, e.angle)
-        elif e.kind == "block_start":
-            fx.ring(e.x, e.y, 6, 18, 0.12, color=C.COLOR_SHIELD)
-        elif e.kind == "block_hit":
-            big = e.strength > C.ENEMY_HIT_DAMAGE
-            fx.sparks(e.x + e.direction * 12, e.y, 16 if big else 8, -e.direction)
-            fx.ring(e.x + e.direction * 12, e.y, 6, 34 if big else 20, 0.15)
-            self.camera.add_shake(0.3 if big else 0.12)
-        elif e.kind == "empowered":
-            fx.ring(e.x, e.y, 12, 70, 0.35, color=C.COLOR_EMPOWER)
-            fx.ring(e.x, e.y, 6, 40, 0.25, color=C.COLOR_EMPOWER_HOT)
-            fx.sparks(e.x, e.y, 18, -e.direction, color=C.COLOR_EMPOWER_HOT)
-            self.camera.add_shake(0.25)
-        elif e.kind == "empower_spark":
-            fx.sparks(e.x, e.y, 1, random.choice((-1, 1)), color=C.COLOR_EMPOWER_HOT)
-        elif e.kind == "hurt":
-            fx.sparks(e.x, e.y, 10, -e.direction)
-            fx.ink(e.x, e.y, 6, -e.direction)
-            self.hurt_dim.start(C.HURT_DIM_TIME)
-            fx.ring(e.x, e.y, 10, 30, 0.2, color=C.COLOR_OVERHEALTH if e.strength else C.COLOR_WHITE)
-            self.camera.add_shake(0.35)
+    def _handle_enemy_events(self, enemy: Enemy) -> None:
+        while enemy.events:
+            on_enemy_event(self, enemy, enemy.events.pop(0))
 
     # --- draw --------------------------------------------------------------------------
     def draw(self, view: pygame.Surface) -> None:
-        """The scene, then the aim indicator and HUD. While impact frames play, their
-        current beat image replaces the whole picture."""
+        """The scene, then prompts, the aim indicator, HUD, banners and the fade. While
+        impact frames play, their current beat image replaces the whole picture."""
+        if self.overlay is not None and isinstance(self.overlay, MapScreen):
+            self.overlay.draw(view)
+            return
         seq = self.impact
         if seq is not None:
             seq.prepare()                   # draws at most one beat image per frame
@@ -313,8 +298,21 @@ class World:
         self._draw_scene(view, ox, oy)
         if seq is not None and seq.in_return:
             draw_return_bloom(view, seq.event, seq.tier, seq.return_progress, (ox, oy))
+        prop = nearby_prop(self)
+        if prop is not None and self.overlay is None:
+            top = min(prop.rect.y, self.player.body.y)       # above the prop and your head
+            draw_prompt(view, prompt_for(self, prop), prop.x - ox, top - oy - 16)
         draw_aim(view, self.player, self.room, self.input.mouse_view, ox, oy)
         self.hud.draw(view, self.player, self.currency)
+        for banner in (self.area_title, self.banner):
+            if banner is not None:
+                banner.draw(view)
+        if self.fade.alpha > 0:
+            shade = pygame.Surface((C.VIEW_W, C.VIEW_H))
+            shade.set_alpha(round(255 * min(1.0, self.fade.alpha)))
+            view.blit(shade, (0, 0))
+        if self.overlay is not None:
+            self.overlay.draw(view)
 
     def _draw_scene(self, view: pygame.Surface, ox: int, oy: int) -> None:
         """Back to front: far bands, fog and light shafts, the play layer and everything
@@ -324,6 +322,9 @@ class World:
         self.lighting.draw_fog(view)
         self.lighting.draw_shafts(view, ox, oy)
         self.layers.draw_play(view, ox, oy)
+        draw_walls(view, self.room, self.palette, ox, oy)
+        for prop in self.room.props:
+            draw_prop(view, prop, self.room, ox, oy)
         for crack in self.cracks:
             draw_crack(view, crack, ox, oy)
         for pickup in self.pickups:
@@ -353,4 +354,5 @@ class World:
             glows += enemy_glows(enemy)
         glows += [projectile_glow(proj) for proj in self.projectiles]
         glows += [quake_glow(wave) for wave in self.quakes]
+        glows += prop_glows(self.room.props, self.room, self.time)
         return glows

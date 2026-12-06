@@ -4,6 +4,8 @@ Every value the game uses lives here, so you can change the feel by editing
 this one file. Units: distances in pixels, speeds in px/s, accelerations in
 px/s^2, times in seconds (unless the name says otherwise).
 """
+import os
+
 import pygame
 
 
@@ -439,6 +441,62 @@ IMPACT = {
     "cancel_window": 0.15,               # s after the freeze in which a jump still cancels the punch
 }
 
+# --- The world (Stage 6) -------------------------------------------------------------
+START_ROOM = "a1_gate"               # where a new game starts (its 'P' tile)
+TEST_ROOM_ID = "test"                # the Stage 1-5 test room (F4), not part of the world
+SAVE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "save.json")
+ALL_ABILITIES = ("punch", "cannon", "slam", "block")
+START_ABILITIES = ("punch", "cannon")  # Seismic Slam and Power Block are found at altars
+ABILITY_NAMES = {"punch": "Rocket Punch", "cannon": "Hand Cannon", "slam": "Seismic Slam",
+                 "block": "Power Block"}
+ABILITY_HINTS = {"slam": "K: leap towards the pointer and drive down. J or L while rising: slam cancel",
+                 "block": "hold L or right click: guard the pointer's side. Block 100 damage: Empowered"}
+PROP_LETTERS = {"=": "bench", "v": "vendor", "!": "altar", "$": "cache"}
+PROP_SIZES = {"bench": (60, 26), "vendor": (40, 62), "altar": (44, 56), "cache": (30, 24)}
+INTERACT_RANGE = 36          # px: how close (horizontally) you must stand to a bench, vendor or altar
+ROOM_CACHE_SIZE = 4          # built rooms (pictures) kept in memory, so going back is instant
+TRANSITION_FADE_OUT = 0.12   # walking out of a room: fade to black (world frozen)...
+TRANSITION_FADE_IN = 0.20    # ...and back in, in the next room
+ARRIVE_UP_SPEED = 860.0      # entering a room through its floor: at least this upward speed...
+ARRIVE_UP_MARGIN = 28.0      # ...and enough to lift the feet this far above the top of the shaft
+HAZARD_DAMAGE = 30.0         # falling into a pit costs one mask...
+HAZARD_FADE = 0.3            # ...and puts you back on the last safe ground after this fade
+HAZARD_INVULN = 0.8
+DEATH_FREEZE = 0.5           # out of masks: the world stops for a moment...
+DEATH_FADE_OUT = 0.7         # ...fades out...
+DEATH_FADE_IN = 0.6          # ...and you wake at your last bench
+CACHE_DROP = 12              # currency pieces from a cache
+MAP_PRICES = {1: 15, 2: 40, 3: 60}
+AREA_NAMES = {1: "Lantern Crossing", 2: "Overgrown Reach", 3: "Glass Mines"}
+AREA_TITLE_TIME = 2.8        # the area name shown when you enter a new area
+BANNER_TIME = 4.5            # messages ("Seismic Slam", "Rested")
+WALL_BREAK_SHAKE = 0.55
+WALL_BREAK_HITSTOP = 8
+# Death ghost: appears where you died and holds the currency you lost.
+GHOST_HP = 90.0
+GHOST_SIZE = (34, 44)
+GHOST_SPEED = 110.0
+GHOST_NOTICE = 460.0
+GHOST_LUNGE_RANGE = 220.0    # starts a lunge when you're this close...
+GHOST_TELEGRAPH = 0.55       # ...after glowing this long...
+GHOST_LUNGE_SPEED = 600.0    # ...flying at you this fast...
+GHOST_LUNGE_TIME = 0.45
+GHOST_RECOVER = 0.9          # ...then it drifts, open to punishment
+COLOR_GHOST = (18, 14, 30)
+COLOR_GHOST_GLOW = (150, 110, 255)
+# Props and menus.
+COLOR_BENCH_WOOD = (64, 52, 70)
+COLOR_VENDOR_CLOAK = (58, 48, 62)
+COLOR_ALTAR = {"slam": (140, 255, 190), "block": (200, 225, 255)}
+COLOR_WALL_CRACK = (150, 160, 200)
+COLOR_WALL_REINFORCED = (120, 105, 255)
+COLOR_MENU_TEXT = (238, 234, 224)    # light serif-style text on black (the brief's menu style)
+COLOR_MENU_DIM = (130, 128, 140)
+COLOR_MENU_LINE = (170, 166, 180)
+MENU_BG_ALPHA = 215
+MENU_FONT = "georgia,palatinolinotype,timesnewroman,serif"
+MAP_PLAYER_BLINK = 3.0       # blinks per second
+
 # --- Key bindings (each action can have several keys) --------------------------
 KEYS = {
     "left": (pygame.K_a,),
@@ -450,8 +508,15 @@ KEYS = {
     "block": (pygame.K_l,),
     "debug": (pygame.K_F1,),
     "debug_empower": (pygame.K_F2,),     # test mode: stay Empowered, no punch cooldown (see F1)
+    "debug_unlock": (pygame.K_F3,),      # test aid: unlock every ability
+    "debug_test_room": (pygame.K_F4,),   # test aid: go to the Stage 1-5 test room and back
     "reset": (pygame.K_r,),
-    "quit": (pygame.K_ESCAPE,),
+    "quit": (pygame.K_ESCAPE,),          # closes a menu first; saves and quits otherwise
+    "interact": (pygame.K_w, pygame.K_e, pygame.K_UP),   # rest at a bench, talk, take an altar
+    "map": (pygame.K_m, pygame.K_TAB),
+    "menu_up": (pygame.K_w, pygame.K_UP),
+    "menu_down": (pygame.K_s, pygame.K_DOWN),
+    "confirm": (pygame.K_SPACE, pygame.K_RETURN, pygame.K_e, pygame.K_j),
 }
 
 # Mouse buttons (1 = left, 2 = middle, 3 = right).

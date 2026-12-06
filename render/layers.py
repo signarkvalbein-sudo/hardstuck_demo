@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import math
 import random
+import zlib
 from dataclasses import dataclass
 
 import pygame
@@ -42,11 +43,12 @@ class Lamp:
 
 class RoomLayers:
     def __init__(self, room, pal: Palette) -> None:
-        rng = random.Random(C.BG_SEED)
+        self.seed = C.BG_SEED + zlib.crc32(room.id.encode())    # every room looks a little different
+        rng = random.Random(self.seed)
         w, h = room.pixel_w, room.pixel_h
         self.far = _far_band(pal, w, h, rng)
         self.bg = _bg_band(pal, w, h, rng)
-        self.play = render_play_layer(room, pal)
+        self.play = render_play_layer(room, pal, self.seed)
         self.lamps = _place_lamps(self.play, room, pal, rng)
         self.fg = _fg_pieces(pal, w, h, rng)
 
@@ -66,10 +68,10 @@ class RoomLayers:
                 view.blit(piece.surface, (x, y))
 
 
-def _usual_top(depth: float, room_h: int) -> float:
-    """Band y at the top of the screen when the camera is at the bottom of the room
-    (where the test room is played). Decoration is placed around this view."""
-    return max(0, room_h - C.VIEW_H) * depth
+def _view_top(depth: float, room_h: int, rng: random.Random) -> float:
+    """A band y where the top of the screen can be (somewhere between the room's top and
+    bottom view), so hanging decoration is spread over tall rooms too."""
+    return rng.uniform(0, max(0, room_h - C.VIEW_H)) * depth
 
 
 # --- far background --------------------------------------------------------------------
@@ -110,14 +112,13 @@ def _bg_band(pal: Palette, room_w: int, room_h: int, rng: random.Random) -> pyga
     surf.set_colorkey(KEY)
     body = mix(pal.deep, pal.fog, C.BG_FOG_MIX)
     detail = mix(pal.mid, pal.fog, 0.55)        # a little lighter: low-contrast ornament
-    top = _usual_top(C.DEPTH_BG, room_h)
     x = rng.uniform(0, 80)
     while x < w:
         kind = rng.random()
         if kind < 0.45:
             _bg_pillar(surf, x, h, body, detail, rng)
         elif kind < 0.75:
-            _bg_chain(surf, x, top, body, rng)
+            _bg_chain(surf, x, _view_top(C.DEPTH_BG, room_h, rng), body, rng)
         else:
             _bg_mound(surf, x, h, body, rng)
         x += rng.randint(*C.BG_SPACING)
@@ -213,11 +214,10 @@ def _fg_pieces(pal: Palette, room_w: int, room_h: int, rng: random.Random) -> li
         surf = _fg_clump(color, rng)
         pieces.append(Piece(surf, x, h - surf.get_height() + 30))
         x += rng.randint(*C.FG_SPACING)
-    top = _usual_top(C.DEPTH_FG, room_h)
     x = rng.uniform(300, 900)
     while x < w:
         surf = _fg_vine(color, rng)
-        pieces.append(Piece(surf, x, top - 110))
+        pieces.append(Piece(surf, x, _view_top(C.DEPTH_FG, room_h, rng) - 110))
         x += rng.randint(*C.FG_TALL_EVERY)
     return pieces
 

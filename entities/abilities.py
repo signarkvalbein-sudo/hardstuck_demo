@@ -1,4 +1,5 @@
-"""Player abilities: Rocket Punch, Seismic Slam, Power Block and Hand Cannon, with their techs.
+"""Player abilities: Rocket Punch, Seismic Slam and Power Block, with their techs.
+(The Hand Cannon is in entities/cannon.py.)
 
 Each ability is a mixin: a class that only adds methods. `Player` inherits from
 both, so the ability code lives here but still works on the player through `self`
@@ -13,7 +14,7 @@ import config as C
 from core.input import Input
 from combat.hitbox import new_attack_id
 from core.physics import TileGrid, move_and_collide, slope_info, slope_surface
-from entities.states import CAN_SHOOT, State
+from entities.states import State
 
 if TYPE_CHECKING:
     from entities.player import Player
@@ -190,7 +191,7 @@ class SlamMixin:
         return side * vx, -vy, side
 
     def _try_start_slam(self: Player, inp: Input) -> bool:
-        if not inp.pressed("slam") or self.slam_cd.active:
+        if not inp.pressed("slam") or self.slam_cd.active or "slam" not in self.abilities:
             return False
         vx, vy, side = self.slam_launch()
         self.slam_aim = f"{self.slam_direction()[0]:.0f} deg"
@@ -217,7 +218,7 @@ class SlamMixin:
         if inp.pressed("punch") and not self.punch_cd.active:
             self._begin_charge()            # vx and vy are left untouched
             self._record_tech("SLAM CANCEL")
-        elif inp.pressed("block") and not self.block_cd.active:
+        elif inp.pressed("block") and not self.block_cd.active and "block" in self.abilities:
             self._begin_block()
             self._record_tech("SLAM CANCEL (BLOCK)")
         else:
@@ -337,7 +338,7 @@ class BlockMixin:
     makes the next punch Empowered."""
 
     def _try_start_block(self: Player, inp: Input) -> bool:
-        if not inp.pressed("block") or self.block_cd.active:
+        if not inp.pressed("block") or self.block_cd.active or "block" not in self.abilities:
             return False
         self._begin_block()
         return True
@@ -375,29 +376,3 @@ class BlockMixin:
             self._air_control(direction, dt, control_speed=slow)
         self.facing = self.aim_side()       # the guarded side follows the pointer
         self._apply_gravity(dt)
-
-
-class CannonMixin:
-    """Hand Cannon: a short shotgun burst from the normal arm. Weak on purpose."""
-
-    def _try_fire_cannon(self: Player, inp: Input) -> None:
-        """Fire if possible. Never changes the state, so it works while running or jumping."""
-        if self.state not in CAN_SHOOT or not inp.pressed("cannon"):
-            return
-        if self.cannon_shots <= 0 or self.cannon_interval.active:
-            return
-        self.cannon_shots -= 1
-        self.cannon_interval.start(C.CANNON_FIRE_INTERVAL)
-        if not self.cannon_reload.active:
-            self.cannon_reload.start(C.CANNON_RELOAD)
-        x, y = self.aim_origin
-        self._emit("cannon", x, y, direction=self.facing, angle=self.aim_angle())
-
-    def _update_cannon(self: Player, dt: float) -> None:
-        """Refill one shot every CANNON_RELOAD seconds until full."""
-        self.cannon_reload.tick(dt)
-        self.cannon_interval.tick(dt)
-        if self.cannon_shots < C.CANNON_SHOTS and not self.cannon_reload.active:
-            self.cannon_shots += 1
-            if self.cannon_shots < C.CANNON_SHOTS:
-                self.cannon_reload.start(C.CANNON_RELOAD)

@@ -116,6 +116,11 @@ class DebugOverlay:
             f"   during last impact {self.impact_peak_ms:4.1f}"
             f"   F2 test mode (Empowered, no punch cd): {'ON' if world.debug_empower else 'off'}",
             *self._impact_lines(world),
+            f"room {world.room.id} ({world.room.info.name}, area {world.room.info.area})"
+            f"   abilities {','.join(sorted(p.abilities))}   F3 unlock all   F4 test room",
+            f"ghost {world.save.ghost.room + ' ' + str(world.save.ghost.currency) if world.save.ghost else '-'}"
+            f"   bench {world.save.bench_room or '-'}   maps {world.save.maps}   visited {len(world.save.visited)}"
+            f"   fade {world.fade.phase or '-'}",
             f"STATE  {p.state.name}",
             f"  cancels: {CANCELS[p.state]}",
             f"pos {b.x:7.1f} {b.y:6.1f}   tile {int(p.center[0] // C.TILE)},{int(p.center[1] // C.TILE)}",

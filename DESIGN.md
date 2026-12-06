@@ -19,11 +19,14 @@ First-time setup (Python 3.11+):
 .venv/bin/pip install -r requirements.txt
 ```
 
+Add `--new` to start a new game without reading `save.json`.
+
 Controls: A/D run · Space jump (and cancel) · hold J, release: Rocket Punch ·
-K: Seismic Slam towards the mouse pointer · U or left click: Hand Cannon towards
-the pointer · hold L or right click: Power Block · F1 debug · F2 test mode (stay
-Empowered, no punch cooldown) · R respawn + reset
-enemies · Esc quit
+K: Seismic Slam towards the mouse pointer (once found) · U or left click: Hand Cannon
+towards the pointer · hold L or right click: Power Block (once found) · W/E/Up: rest at a
+bench, talk to the vendor, take an altar · M or Tab: map · F1 debug · F2 test mode (stay
+Empowered, no punch cooldown) · F3 unlock every ability · F4 test room and back ·
+R back to the last safe ground · Esc closes a menu, otherwise saves and quits
 
 ## Key numbers
 
@@ -75,6 +78,14 @@ enemies · Esc quit
 | Gauntlet glow | r 30 → 54 while charging, warm orange-red; blue-violet r 44 when Empowered |
 | Hurt vignette | extra edge vignette (alpha 90 in the corners, smooth fade starting 55 % out) that fades over 0.45 s; glows stay bright |
 | Motes | 34 / 18 / 8 at depth 0.6 / 1.0 / 1.3 |
+| World (Stage 6) | 23 rooms in 3 areas (8 + 8 + 7), each a text file in `world/rooms/` placed at a world tile position; start in `a1_gate` with punch + cannon |
+| Room links | wherever two rooms touch and both are open: walk out of one, arrive in the other with the same position and speed; fade 0.12 s out (world frozen) + 0.20 s in |
+| Entering through a floor | upward speed to land beside the hole: at least 860 px/s, enough to lift the feet 28 px above the first floor next to the shaft |
+| Pits | falling out of a room with no room below: −30 (one mask), 0.3 s fade, back on the last firm ground, 0.8 s invulnerable |
+| Death | 0.5 s freeze, 0.7 s fade, wake at the last bench (or the start) with 0 currency; a shade (90 HP, lunges at 600 px/s after a 0.55 s glow) waits where you died holding the currency |
+| Props | bench `=` (refill + respawn point + save), vendor `v` (area maps 15 / 40 / 60), altar `!` (slam in `a2_altar`, block in `a3_altar`), cache `$` (12 currency, any attack opens it) |
+| Breakable walls | `C` cracked: any Rocket Punch · `X` reinforced: Empowered punch only (one into the vault, one sealing the Stage 7 throne) |
+| Gates | 8-tile pit (jump/punch) · 18-tile gaps (punch + jump cancel) · 8-tile cliff after the slam altar (high slam) · 7-tile well ledge (slam) · 17-tile hall shelf (slam cancel) · reinforced walls (block → Empowered) |
 
 ## Measured (scripted runs of the real player code)
 
@@ -95,6 +106,9 @@ enemies · Esc quit
 | Empowered punch | 1680 px/s, 480 px; hit a target + one 48 px away, not one 192 px away |
 | Frame cost (Stage 5, headless) | ~2.3 ms per frame to draw, 0.3 ms per update step; 120 UPS, 144 fps cap reached; world build 0.3 s |
 | Impact frames (IF-2, Windows desktop, headless) | beat render: dark 0.6–1.2, silhouette 6–8, negative ~2, ink 8–10, tint 6–8 ms; worst frame during a sequence 7–10.5 ms (hit frame = capture + dark only) |
+| Room links (scripted, `s6_links.py`) | all 48 links walked, fallen or jumped through; arrival never inside a wall; the two upward one-ways (canopy → thicket, sink → descent) are on purpose |
+| 18-tile gaps (bridge, chasm) | 86 working punch-charge / cancel timings each; the 8-tile gate pit 173 |
+| Room build | ~100 ms per room (layers, light, blur), on the black frame of the fade; 4 rooms are kept, so going back is instant |
 | Impact tiers (scripted) | full punch on one walker in the open: tier 1 (0.80) · full punch into the pillar: wall slam + kill, tier 3 (3.20) · second Empowered hit 0.4 s later: tier 0 (fatigue) · normal punch: none · jump pressed in the freeze: punch jump cancel on the first return tick (900, -500) |
 
 ## Stage log
@@ -193,6 +207,24 @@ wall where the enemy will land. Only `dark` is drawn in the hit's frame; the oth
 drawn one per rendered frame while earlier ones show. F1 shows tier, score and why, fatigue,
 render ms per beat, frame ms, the 3 s peak and the worst frame during the last impact.
 F2 is a test mode: stay Empowered and no punch cooldown (to test fatigue).
+
+**Stage 6 — the world** (built 2026-12-06 on the Windows desktop while the user was away,
+not yet accepted). Rooms are text files (`world/rooms/*.txt`: a header with name, area, world
+position, signs and the altar's ability, then the grid). `world/room.py` loads them (spawns,
+props, breakable walls grouped by flood fill); outside a room each edge tile continues
+outwards, so an opening leads straight into the neighbour and a wall stays a wall.
+`world/atlas.py` reads every header, finds the room at a world point, keeps the last 4
+rooms and checks the layout (`python -m world.atlas`: overlaps and openings that run into
+a wall). `world/travel.py` has the fades, room changes (position and speed kept; entering
+through a floor gives a boost), pits, death and waking at a bench. `world/props.py` does
+walls, caches, benches, the vendor and altars; `world/cues.py` took the effect handlers out
+of world.py; `world/save.py` is the JSON save. `entities/ghost.py` is the shade,
+`entities/cannon.py` the Hand Cannon (moved out of abilities.py). `render/props.py` draws the
+props and walls; `ui/menus.py` has banners, prompts and the vendor's shop in a serif font;
+`ui/map_screen.py` shows visited rooms of the areas whose map you bought, benches, you and
+your shade. Background chains, vines and light shafts are spread over tall rooms now, and
+every room has its own decoration seed. The old test room lives on as `world/rooms/test.txt`
+(F4). The rooms were generated once by a script and are plain text now: edit them by hand.
 
 ## Decisions (made where the brief was open)
 
@@ -311,20 +343,30 @@ F2 is a test mode: stay Empowered and no punch cooldown (to test fatigue).
   12 to 17 tiles and the room got 8 rows of headroom (now 157x36, floor at row 29).
 - An enemy killed by a punch finishes its knockback flight first, so the wall
   slam still happens on the killing blow.
-- Running out of masks just respawns you at the checkpoint for now; the death
-  ghost and currency loss come in Stage 6. R also resets the enemies.
+- Stage 6: Seismic Slam and Power Block are found at altars (one in Area 2, one in
+  Area 3) instead of being there from the start; punch and cannon are the starting kit.
+  F3 unlocks everything for testing.
+- Stage 6: dying with 0 currency keeps your old shade; dying with currency replaces it
+  (and what it held is lost), like the classic rule.
+- Stage 6: enemies come back every time you enter a room (no permanent kills yet).
+- Stage 6: the vendor sells only area maps for now (no upgrades exist yet). Without the
+  area's map the map screen shows nothing for that area.
+- Stage 6: R takes you back to the last firm ground (no damage); it used to reset the room.
+- Stage 6: rooms change with a short fade, like the reference game, instead of a
+  scrolling camera between rooms.
 - The HUD (masks, overhealth, currency) started in Stage 3 because the overhealth
   test needs it; Stage 4 adds cooldown icons and the empowered timer.
 
 ## Known issues
 
-- `entities/abilities.py` is at ~400 lines; the next ability work should move
-  something out first (for example the Hand Cannon mixin).
 - The ink beat thresholds the real frame including the screen vignette, so its corners go
   solid black in an oval frame. It reads like a manga panel, but may want a vignette-free
   capture later.
 - `config.py` is past 400 lines (it is only numbers); splitting it would touch every file.
-- The test room uses Area 1 only; switching areas comes with rooms in Stage 6.
+- A new room takes ~100 ms to build. It happens on the black frame of the fade, so it
+  shows as a slightly longer black, not a stutter.
+- Some rooms are large and quiet (the thicket, the descent). Fine for a vertical slice, but
+  they would want more set dressing and enemies in a real game.
 - The Hand Cannon arm doesn't rotate towards the pointer (the shots and aim line do).
 
 - The bhop slam can cross the 18-tile gap without a punch. That fits "momentum is

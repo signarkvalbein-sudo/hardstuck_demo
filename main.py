@@ -5,17 +5,19 @@ no matter how fast frames are drawn. An "accumulator" collects the real time tha
 has passed, and we run as many whole steps as fit into it. Jumps and punches then
 behave exactly the same on every computer, which matters for timing-based techs.
 
-Run with:  .venv/bin/python main.py
+Run with:  .venv/bin/python main.py        (add --new to ignore the save file)
 """
 from __future__ import annotations
 
 import gc
+import sys
 
 import pygame
 
 import config as C
 from core.input import Input
 from debug import DebugOverlay
+from world.save import SaveData
 from world.world import World
 
 STEP = 1.0 / C.UPDATE_HZ
@@ -55,7 +57,8 @@ def main() -> None:
     view = pygame.Surface((C.VIEW_W, C.VIEW_H)).convert()
     clock = pygame.time.Clock()
     inp = Input()
-    world = World(inp)
+    save = SaveData() if "--new" in sys.argv else SaveData.read()
+    world = World(inp, save)
     debug = DebugOverlay()
     # Everything built while loading (sprites, layers) lives for the whole game. Freezing it
     # tells Python's garbage collector to stop re-checking those objects, which avoids
@@ -69,15 +72,32 @@ def main() -> None:
         frame_time = min(clock.tick(C.FPS_CAP) / 1000.0, C.MAX_FRAME_TIME)
         acc += frame_time
         inp.poll(view_area())            # read events every frame; presses wait for a step
-        if inp.quit_requested or "quit" in inp.frame_pressed:
+        pressed = inp.frame_pressed
+        if inp.quit_requested or ("quit" in pressed and world.overlay is None):
+            world.write_save()
             break
-        if "debug" in inp.frame_pressed:
+        if "debug" in pressed:
             debug.toggle()
-        if "debug_empower" in inp.frame_pressed:
-            world.debug_empower = not world.debug_empower
+        if world.overlay is not None:
+            world.overlay.handle(pressed)
+            if world.overlay.closed:
+                world.overlay = None
+        elif not world.fade.blocking:
+            if "debug_empower" in pressed:
+                world.debug_empower = not world.debug_empower
+            if "debug_unlock" in pressed:
+                world.unlock_all()
+            if "debug_test_room" in pressed:
+                world.toggle_test_room()
+            if "map" in pressed:
+                world.open_map()
 
         while acc >= STEP:
-            if world.frozen():
+            if world.overlay is not None:
+                inp.begin_step(STEP)      # a menu is open: the world waits, presses are dropped
+                if hasattr(world.overlay, "update"):
+                    world.overlay.update(STEP)
+            elif world.frozen():
                 world.tick_frozen()       # hit-stop or impact frames: Input keeps the presses
             else:
                 inp.begin_step(STEP)

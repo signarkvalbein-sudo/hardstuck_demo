@@ -1,7 +1,7 @@
 """The HUD: small and monochrome in the top-left corner.
 
 Masks (partly broken ones show how much is left), the overhealth segment,
-currency, three cooldown icons (punch, slam, block) and the Empowered timer.
+currency, cooldown icons (punch, then slam and block once found) and the Empowered timer.
 """
 from __future__ import annotations
 
@@ -50,14 +50,15 @@ class Hud:
         surface.blit(self._font.render(str(currency), True, C.COLOR_HUD), (LEFT + 18, y))
 
         y += 26
-        icons = ((_glyph_punch, player.punch_cd, C.PUNCH_COOLDOWN),
-                 (_glyph_slam, player.slam_cd, C.SLAM_COOLDOWN),
-                 (_glyph_block, player.block_cd, C.BLOCK_COOLDOWN))
-        for i, (glyph, timer, total) in enumerate(icons):
+        icons = [(_glyph_punch, player.punch_cd, C.PUNCH_COOLDOWN, "punch"),
+                 (_glyph_slam, player.slam_cd, C.SLAM_COOLDOWN, "slam"),
+                 (_glyph_block, player.block_cd, C.BLOCK_COOLDOWN, "block")]
+        icons = [icon for icon in icons if icon[3] in player.abilities]
+        for i, (glyph, timer, total, name) in enumerate(icons):
             _draw_cooldown_icon(surface, LEFT + i * (ICON + 6), y, glyph, timer, total)
-        if player.state is State.BLOCK:       # the block icon shows the time left in the block
-            frac = player.block_timer.left / C.BLOCK_MAX_TIME
-            pygame.draw.rect(surface, C.COLOR_SHIELD, (LEFT + 2 * (ICON + 6), y + ICON + 2, round(ICON * frac), 2))
+            if name == "block" and player.state is State.BLOCK:   # time left in the block
+                frac = player.block_timer.left / C.BLOCK_MAX_TIME
+                pygame.draw.rect(surface, C.COLOR_SHIELD, (LEFT + i * (ICON + 6), y + ICON + 2, round(ICON * frac), 2))
 
         if player.empowered.active:
             self._draw_empowered(surface, player.empowered, y + ICON + 8)
@@ -143,7 +144,7 @@ def draw_aim(surface: pygame.Surface, player: Player, room, mouse_view: tuple[fl
     """
     ready = not player.slam_cd.active
     slam_color = C.COLOR_TECH_SLAM_CANCEL if ready else C.COLOR_AIM_DIM
-    path = player.predict_slam_path(room)
+    path = player.predict_slam_path(room) if "slam" in player.abilities else []
     for i in range(0, len(path), C.SLAM_PREVIEW_EVERY):
         x, y = path[i]
         pygame.draw.circle(surface, slam_color, (x - ox, y - oy), 2 if ready else 1)

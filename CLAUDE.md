@@ -4,7 +4,7 @@ A 2D metroidvania in Python + pygame-ce: Hollow Knight's look and structure, wit
 gauntlet brawler inspired by Doomfist as the player.
 
 Run: `python -m venv .venv`, `pip install -r requirements.txt`, then `python main.py`
-(use the venv's python). F1 toggles the debug overlay.
+(use the venv's python; `--new` ignores the save file). F1 toggles the debug overlay.
 
 ## Read these first
 - `DESIGN.md`: the current state of the game. It has the key numbers, the stage log,
@@ -40,4 +40,9 @@ Run: `python -m venv .venv`, `pip install -r requirements.txt`, then `python mai
   wall cracks, zoom, return with time ramp, one beat per frame): built 2026-12-06 on the
   Windows desktop, not yet accepted. IF-3 needs Meteor Strike (Stage 7) and a settings
   screen, so it comes after Stage 7.
-- Next main stages: 6 (world), 7 (Meteor Strike + boss), 8 (polish).
+- Stage 6 (world: 23 rooms, transitions, benches, save file, shade, map, shop,
+  breakable walls, abilities from altars): built 2026-12-06, not yet accepted.
+  Rooms are text files in `world/rooms/`; check the layout with `python -m world.atlas`.
+- Next main stages: 7 (Meteor Strike + boss), 8 (polish).
+- The user gave permission (2026-12-06) to build through the stages without waiting for
+  approval and to collect questions in a list instead; see the commit messages.

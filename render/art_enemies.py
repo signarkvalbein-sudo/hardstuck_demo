@@ -13,6 +13,7 @@ import pygame
 
 import config as C
 from entities.enemies import EnemyState, Flyer, Heavy
+from entities.ghost import Ghost
 from render.ink import Canvas, cached, silhouette
 from render.lighting import Glow
 from render.palettes import Color, mix, scale
@@ -118,6 +119,22 @@ def _heavy_arm(enemy: Heavy) -> str:
     return "rest"
 
 
+# --- death ghost: a hooded shade with a pale mask -------------------------------------------
+GHOST_CANVAS, GHOST_CENTER = (60, 66), (30, 30)
+
+
+def _build_ghost(frame: int, hot: bool) -> pygame.Surface:
+    cv = Canvas(*GHOST_CANVAS)
+    sway = (-3, 0, 3)[frame]
+    hem = [(10, 44), (16 + sway, 60), (22, 50), (30 + sway, 63), (38, 50), (44 + sway, 60), (50, 44)]
+    cv.poly(C.COLOR_GHOST, [(30, 4), (48, 18), (52, 44), *reversed(hem), (8, 44), (12, 18)])
+    cv.ellipse(FACE, (19, 16, 22, 24))
+    eye = C.COLOR_GHOST_GLOW if not hot else C.COLOR_WHITE
+    cv.ellipse(eye, (23, 25, 5, 8), ink=0.8)
+    cv.ellipse(eye, (32, 25, 5, 8), ink=0.8)
+    return cv.finish()
+
+
 def prepare_enemy_sprites() -> None:
     """Build every enemy frame at startup (both eye colours), so no frame stalls later."""
     for hot in (False, True):
@@ -127,6 +144,8 @@ def prepare_enemy_sprites() -> None:
             cached(("flyer", i, hot), lambda: _build_flyer(i, hot))
         for arm in ("rest", "raise0", "raise1", "raise2", "raise3", "smash"):
             cached(("heavy", arm, hot), lambda: _build_heavy(arm, hot))
+        for i in range(3):
+            cached(("ghost", i, hot), lambda: _build_ghost(i, hot))
 
 
 # --- drawing -------------------------------------------------------------------------------------
@@ -138,6 +157,10 @@ def _sprite_and_anchor(enemy: Enemy) -> tuple[pygame.Surface, tuple[float, float
         frame = int(enemy.time * C.ANIM_FPS * 1.8) % 3
         return (cached(("flyer", frame, hot), lambda: _build_flyer(frame, hot)),
                 (b.cx, b.y + b.h / 2), FLYER_CENTER)
+    if isinstance(enemy, Ghost):
+        frame = int(enemy.time * 4) % 3
+        return (cached(("ghost", frame, hot), lambda: _build_ghost(frame, hot)),
+                (b.cx, b.y + b.h / 2), GHOST_CENTER)
     if isinstance(enemy, Heavy):
         arm = _heavy_arm(enemy)
         return cached(("heavy", arm, hot), lambda: _build_heavy(arm, hot)), (b.cx, b.feet), HEAVY_FEET
@@ -182,6 +205,9 @@ def enemy_glows(enemy: Enemy) -> list[Glow]:
         return [Glow(b.cx + enemy.facing * 10, b.y - 20 - 10 * k, 20 + 4 * round(4 * k), scale(C.COLOR_DANGER, 0.6))]
     if isinstance(enemy, Flyer) and enemy.state is EnemyState.AIM:
         return [Glow(b.cx + enemy.facing * 13, b.y + b.h / 2, 26, scale(C.COLOR_DANGER, 0.5))]
+    if isinstance(enemy, Ghost):
+        k = 0.7 if enemy.state is EnemyState.TELEGRAPH else 0.35
+        return [Glow(b.cx, b.y + b.h / 2, 44, scale(C.COLOR_GHOST_GLOW, k))]
     return []
 
 
