@@ -37,7 +37,7 @@ from ui.boss_bar import BossBar
 from ui.map_screen import MapScreen
 from ui.menus import Banner, ShopMenu, draw_prompt, prepare_fonts
 from world.atlas import Atlas
-from world.cues import on_enemy_event, on_player_event
+from world.cues import charge_sound, on_enemy_event, on_player_event
 from world.props import hit_caches, interact, nearby_prop, prompt_for
 from world.save import SaveData
 from world.arena import Arena
@@ -81,6 +81,7 @@ class World(TravelMixin, ImpactMixin):
         self.screen_flash = Countdown()      # Meteor Strike landing
         self.flash_tracker = FlashTracker()  # flash safety across impact sequences (IF-3)
         self.reduce_flashing = False         # settings: calmer impact frames, no white flashes
+        self.was_charging = False            # the punch charged last step (charge sound, world/cues.py)
         self.zoom = 1.0                      # < 1: the camera shows more (Meteor Strike aim)
         self._zoom_surf: pygame.Surface | None = None
         self.banner: Banner | None = None
@@ -276,6 +277,7 @@ class World(TravelMixin, ImpactMixin):
         for event in self.player.events:
             on_player_event(self, event)
         self.player.events.clear()
+        charge_sound(self)
 
     def _handle_enemy_events(self, enemy: Enemy) -> None:
         while enemy.events:

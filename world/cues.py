@@ -16,6 +16,7 @@ from core.audio import sfx
 from entities.enemies import Enemy, EnemyEvent, Pickup, Projectile
 from entities.ghost import Ghost
 from entities.player import PlayerEvent
+from entities.states import State
 from world.props import punch_wall
 
 if TYPE_CHECKING:
@@ -84,6 +85,17 @@ def on_enemy_event(world: World, enemy: Enemy, e: EnemyEvent) -> None:
         fx.dust(e.x, e.y, 12, e.direction)
         fx.rocks(e.x, e.y, 10)
         world.camera.add_shake(C.SHAKE_HEAVY_SMASH)
+
+
+def charge_sound(world: World) -> None:
+    """The charge sound plays from the moment the punch starts charging and is cut as soon
+    as the charge ends for any reason (released, hurt, cancelled)."""
+    charging = world.player.state is State.PUNCH_CHARGE
+    if charging and not world.was_charging:
+        sfx.play("charge")
+    elif world.was_charging and not charging:
+        sfx.stop("charge")
+    world.was_charging = charging
 
 
 def on_player_event(world: World, e: PlayerEvent) -> None:

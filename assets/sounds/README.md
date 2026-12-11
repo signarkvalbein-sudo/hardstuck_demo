@@ -5,11 +5,16 @@ A missing file is simply silent. Format: WAV (16-bit PCM) or OGG Vorbis, 44.1 kH
 mono or stereo. Keep them short and trimmed (no silence at the start), and normalise
 them to about -1 dB peak; the game sets each sound's volume (`config.SOUNDS`, last number).
 
+Several versions of one sound: name them `<name>_01.ogg`, `<name>_02.ogg`, ... (no gaps).
+The game picks one at random each time, never the same one twice in a row. Used now by
+`melee_swing` (10), `wall_slam` (4) and `break_wall` (3).
+
 | File name | When it plays |
 |---|---|
 | `jump` | every jump |
 | `land` | landing from a fall (louder when faster) |
-| `charge_full` | the punch reaches full charge (the 'click') |
+| `charge` | plays from the moment the punch starts charging; cut off when the charge ends |
+| `charge_full` | the punch reaches full charge (a short extra click on top, optional) |
 | `punch` | Rocket Punch released |
 | `hit` | any attack except the melee swipe hits an enemy (louder for bigger damage) |
 | `wall_slam` | an enemy is knocked into a wall |
