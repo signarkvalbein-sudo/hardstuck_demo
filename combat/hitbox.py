@@ -31,7 +31,7 @@ def new_attack_id() -> int:
 class Hitbox:
     rect: pygame.Rect
     attack_id: int
-    kind: str                   # "punch", "slam" or "quake"
+    kind: str                   # "punch", "slam", "quake" or "melee"
     damage: float
     knockback: tuple[float, float]
     origin_x: float = 0.0       # radial knockback pushes away from here
@@ -82,4 +82,7 @@ def player_hitboxes(player: Player) -> list[Hitbox]:
         rect = pygame.Rect(round(x - r), round(y - C.SLAM_HITBOX_HEIGHT), round(2 * r), C.SLAM_HITBOX_HEIGHT)
         boxes.append(Hitbox(rect, player.shockwave_attack, "slam", C.SLAM_DAMAGE,
                             (C.SLAM_KNOCKBACK, -C.SLAM_KNOCKBACK_LIFT), origin_x=x, radial=True))
+    melee = player.melee_hitbox()
+    if melee is not None:
+        boxes.append(melee)
     return boxes

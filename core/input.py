@@ -8,9 +8,10 @@ tap is never lost, even if no step runs that frame or hit-stop freezes the world
 - released: went up since the last step
 - held:     is down right now
 
-A controller (pygame joystick) feeds the same actions: buttons and triggers as in
-config.PAD_BUTTONS / PAD_TRIGGERS, the left stick or d-pad runs (and moves through
-menus), the right stick aims instead of the mouse.
+Bindings come from core/settings.py (settings -> Controls). Keyboard/mouse codes are key
+codes, or minus the mouse button (-7 = mouse 5). A controller (pygame joystick) feeds the
+same actions: buttons and triggers as bound, A/B/Start fixed for menus (config.PAD_MENU),
+the left stick or d-pad runs (and moves through menus), the right stick aims.
 """
 from __future__ import annotations
 
@@ -20,20 +21,18 @@ from collections.abc import Iterable
 import pygame
 
 import config as C
+from core.settings import Settings, input_name
 from core.timers import Countdown
 
-TRIGGER_ACTIONS = {a for actions in C.PAD_TRIGGERS.values() for a in actions}
+WHEEL = (4, 5)                                  # scroll wheel "buttons": never bound
 
 
 class Input:
-    def __init__(self, bindings: dict[str, tuple[int, ...]] = C.KEYS,
-                 mouse: dict[str, tuple[int, ...]] = C.MOUSE_BUTTONS) -> None:
-        self._mouse = mouse
-        self.set_bindings(bindings)
-        self._button_actions: dict[int, list[str]] = {}
-        for action, buttons in mouse.items():
-            for button in buttons:
-                self._button_actions.setdefault(button, []).append(action)
+    def __init__(self, bindings: dict[str, tuple[int, ...]] | None = None,
+                 pad: dict[str, tuple[int, ...]] | None = None) -> None:
+        defaults = Settings()
+        self.set_bindings(bindings if bindings is not None else defaults.bindings(),
+                          pad if pad is not None else defaults.pad_bindings())
 
         self._pending_pressed: set[str] = set()   # collected from events, waiting for a step
         self._pending_released: set[str] = set()
@@ -51,23 +50,42 @@ class Input:
         # Coyote time: a short grace window to jump after walking off a ledge.
         self.coyote = Countdown()
 
-        self.frame_keys: list[int] = []           # raw keys pressed this frame (for rebinding)
+        self.frame_keys: list[int] = []           # raw keys pressed this frame
+        self.frame_codes: list[int] = []          # keys and mouse buttons (-b) this frame (rebinding)
+        self.frame_pad: list[int] = []            # controller buttons / triggers this frame (rebinding)
+        self._triggers_down: set[int] = set()
         self.pads: dict[int, pygame.joystick.JoystickType] = {}
         self.stick_aim: tuple[float, float] | None = None   # right stick direction, if pushed
         self._pad_menu: set[str] = set()          # stick/d-pad directions held last frame
 
-    def set_bindings(self, bindings: dict[str, tuple[int, ...]]) -> None:
-        """Use these keys from now on (settings menu)."""
+    def set_bindings(self, bindings: dict[str, tuple[int, ...]],
+                     pad: dict[str, tuple[int, ...]] | None = None) -> None:
+        """Use these inputs from now on (settings menu). pad=None keeps the controller as is."""
         self._bindings = dict(bindings)
         self._key_actions: dict[int, list[str]] = {}
-        for action, keys in self._bindings.items():
-            for key in keys:
-                self._key_actions.setdefault(key, []).append(action)
+        self._button_actions: dict[int, list[str]] = {}
+        for action, codes in self._bindings.items():
+            for code in codes:
+                if code < 0:
+                    self._button_actions.setdefault(-code, []).append(action)
+                else:
+                    self._key_actions.setdefault(code, []).append(action)
+        if pad is None:
+            return
+        self._pad_buttons: dict[int, list[str]] = {b: list(a) for b, a in C.PAD_MENU.items()}
+        self._pad_triggers: dict[int, list[str]] = {}
+        for action, codes in pad.items():
+            for code in codes:
+                if code >= C.PAD_TRIGGER_CODE:
+                    self._pad_triggers.setdefault(code - C.PAD_TRIGGER_CODE, []).append(action)
+                else:
+                    self._pad_buttons.setdefault(code, []).append(action)
+        self._trigger_actions = {a for actions in self._pad_triggers.values() for a in actions}
 
     def key_name(self, action: str) -> str:
-        """The first key of an action as text, e.g. "W" or "Left Shift"."""
-        keys = self._bindings.get(action, ())
-        return pygame.key.name(keys[0]).title() if keys else "?"
+        """The first input of an action as text, e.g. "W", "Left Shift" or "Mouse 5"."""
+        codes = self._bindings.get(action, ())
+        return input_name(codes[0]) if codes else "?"
 
     def _press(self, action: str) -> None:
         self._pending_pressed.add(action)
@@ -78,6 +96,8 @@ class Input:
         """Read events. view_area: where the scaled view sits in the window (for the mouse)."""
         self.frame_pressed.clear()
         self.frame_keys.clear()
+        self.frame_codes.clear()
+        self.frame_pad.clear()
         if view_area is not None and view_area.w and view_area.h and pygame.mouse.get_focused():
             mx, my = pygame.mouse.get_pos()
             x = (mx - view_area.x) * C.VIEW_W / view_area.w
@@ -88,12 +108,15 @@ class Input:
                 self.quit_requested = True
             elif event.type == pygame.KEYDOWN:
                 self.frame_keys.append(event.key)
+                self.frame_codes.append(event.key)
                 for action in self._key_actions.get(event.key, ()):
                     self._press(action)
             elif event.type == pygame.KEYUP:
                 for action in self._key_actions.get(event.key, ()):
                     self._pending_released.add(action)
             elif event.type == pygame.MOUSEBUTTONDOWN:
+                if event.button not in WHEEL:
+                    self.frame_codes.append(-event.button)
                 for action in self._button_actions.get(event.button, ()):
                     self._pending_pressed.add(action)
             elif event.type == pygame.MOUSEBUTTONUP:
@@ -105,16 +128,26 @@ class Input:
             elif event.type == pygame.JOYDEVICEREMOVED:
                 self.pads.pop(event.instance_id, None)
             elif event.type == pygame.JOYBUTTONDOWN:
-                for action in C.PAD_BUTTONS.get(event.button, ()):
+                self.frame_pad.append(event.button)
+                for action in self._pad_buttons.get(event.button, ()):
                     self._press(action)
             elif event.type == pygame.JOYBUTTONUP:
-                for action in C.PAD_BUTTONS.get(event.button, ()):
+                for action in self._pad_buttons.get(event.button, ()):
                     self._pending_released.add(action)
         keys = pygame.key.get_pressed()
         buttons = pygame.mouse.get_pressed(5)
-        self._held = {a for a, ks in self._bindings.items() if any(keys[k] for k in ks)}
-        self._held |= {a for a, bs in self._mouse.items() if any(buttons[b - 1] for b in bs if b <= 5)}
+        self._held = {a for a, codes in self._bindings.items() if any(self._down(c, keys, buttons) for c in codes)}
         self._poll_pads()
+
+    @staticmethod
+    def _down(code: int, keys, buttons) -> bool:
+        if code >= 0:
+            try:
+                return keys[code]
+            except IndexError:
+                return False
+        index = C.MOUSE_HELD_INDEX.get(-code)
+        return index is not None and buttons[index]
 
     def _poll_pads(self) -> None:
         """Buttons held, plus sticks, d-pad and triggers. Those last three send no press events,
@@ -122,8 +155,9 @@ class Input:
         buttons: set[str] = set()
         analog: set[str] = set()
         aim = None
+        pulled: set[int] = set()
         for pad in self.pads.values():
-            for b, actions in C.PAD_BUTTONS.items():
+            for b, actions in self._pad_buttons.items():
                 if b < pad.get_numbuttons() and pad.get_button(b):
                     buttons.update(actions)
             axes = [pad.get_axis(i) if i < pad.get_numaxes() else 0.0 for i in range(6)]
@@ -137,15 +171,18 @@ class Input:
                 analog.add("menu_up")
             if ly > C.PAD_DEADZONE or hy < 0:
                 analog.add("menu_down")
-            for axis, actions in C.PAD_TRIGGERS.items():
-                if axis < pad.get_numaxes() and pad.get_axis(axis) > C.PAD_TRIGGER_AT:
-                    analog.update(actions)
+            for axis in range(4, min(6, pad.get_numaxes())):
+                if pad.get_axis(axis) > C.PAD_TRIGGER_AT:
+                    pulled.add(axis)
+                    analog.update(self._pad_triggers.get(axis, ()))
             if math.hypot(rx, ry) > C.PAD_DEADZONE:
                 aim = (rx, ry)
-        edges = {a for a in analog if a.startswith("menu_") or a in TRIGGER_ACTIONS}
+        self.frame_pad.extend(C.PAD_TRIGGER_CODE + a for a in pulled - self._triggers_down)
+        self._triggers_down = pulled
+        edges = {a for a in analog if a.startswith("menu_") or a in self._trigger_actions}
         for action in edges - self._pad_menu:
             self._press(action)
-        for action in (self._pad_menu - edges) & TRIGGER_ACTIONS:
+        for action in (self._pad_menu - edges) & self._trigger_actions:
             self._pending_released.add(action)
         self._pad_menu = edges
         self._held |= buttons | analog

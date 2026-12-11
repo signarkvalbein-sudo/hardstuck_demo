@@ -139,7 +139,8 @@ class DebugOverlay:
             f"   absorbed {p.absorbed:5.1f}/{C.EMPOWER_THRESHOLD:.0f}   empowered {p.empowered.left:4.2f}",
             f"cannon {p.cannon_shots}/{C.CANNON_SHOTS}   reload {p.cannon_reload.left:4.2f}"
             f"   enemies {len(world.enemies)}   currency {world.currency}"
-            f"   pellets {len(world.pellets)}   quake waves {len(world.quakes)}",
+            f"   pellets {len(world.pellets)}   quake waves {len(world.quakes)}"
+            f"   melee {p.melee_dir} combo {p.melee_combo} cd {p.melee_cd.left:4.2f}",
             f"slope: {slope_text}",
             f"air |vx| peak {p.air_peak_vx:4.0f}   last airtime {p.last_air_peak_vx:4.0f}",
             f"last tech: {p.last_tech}" + (f"  ({tech_age:.1f}s ago)" if p.last_tech != "-" else ""),

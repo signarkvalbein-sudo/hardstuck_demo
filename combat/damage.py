@@ -123,7 +123,10 @@ def _player_attacks(world: World) -> None:
                 enemy.slow.start(C.SLAM_SLOW_TIME)
             contact = box.rect.clip(enemy.hurtbox).center
             hit_enemy(world, enemy, box.damage, kvx, kvy, contact, kvx and (1 if kvx > 0 else -1),
-                      hitstop=box.hitstop, shake=box.shake)
+                      hitstop=box.hitstop, shake=box.shake, sparks=6 if box.kind == "melee" else 10,
+                      sound="melee_hit" if box.kind == "melee" else "hit")
+            if box.kind == "melee":
+                player.melee_connected()
             if box.overhealth:
                 player.health.gain_overhealth(C.OVERHEALTH_PER_HIT)
             if box.splash:
@@ -177,11 +180,11 @@ def _splash(world: World, box: Hitbox, target: Enemy, kvx: float, kvy: float) ->
 
 def hit_enemy(world: World, enemy: Enemy, damage: float, kvx: float, kvy: float,
               point: tuple[float, float], direction: int, hitstop: int = C.HITSTOP_HIT,
-              shake: float = C.SHAKE_HIT, sparks: int = 10, meter: bool = True) -> None:
+              shake: float = C.SHAKE_HIT, sparks: int = 10, meter: bool = True, sound: str = "hit") -> None:
     """Damage + knockback + the normal hit cues (white flash, sparks, hit-stop, shake).
     Damage dealt fills the Meteor Strike meter (except the meteor's own)."""
     enemy.take_damage(damage, kvx, kvy)
-    sfx.play("hit", 0.6 + 0.4 * min(1.0, damage / C.PUNCH_DAMAGE_MAX))
+    sfx.play(sound, 0.6 + 0.4 * min(1.0, damage / C.PUNCH_DAMAGE_MAX))
     if meter:
         world.player.add_meter(damage)
     world.damage_numbers.append(DamageNumber(point[0], point[1] - 10, damage))

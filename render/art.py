@@ -62,12 +62,19 @@ POSES: dict[str, Pose] = {
     # Guard: gauntlet raised in front of the face.
     "block": Pose((7, 0), (-7, 0), crouch=2, lean=1, fist=(14, -50), fist_dir="up"),
     "hurt": Pose((2, -2), (-8, 0), lean=-5, fist=(12, -24), fist_dir="down", hand=(-13, -30), tilt=-2),
+    # Melee swipe: the gauntlet thrown out sideways, up or down.
+    "swipe_side": Pose((8, 0), (-7, 0), crouch=1, lean=4, fist=(25, -30), hand=(-11, -25)),
+    "swipe_up": Pose((5, 0), (-5, 0), lean=1, fist=(9, -60), fist_dir="up", hand=(-11, -27)),
+    "swipe_down": Pose((4, -6), (-5, -3), fist=(10, -6), fist_dir="down", hand=(-11, -32)),
 }
+SWIPE_STATES = (State.IDLE, State.RUN, State.AIR)
 
 
 def _pose_name(player: Player) -> str:
     s = player.state
     frame = int(player.time * C.ANIM_FPS)   # characters animate at ANIM_FPS, like drawn frames
+    if player.melee_timer.active and s in SWIPE_STATES:
+        return f"swipe_{player.melee_dir}"
     if s is State.RUN:
         return f"run{frame % 4}"
     if s is State.AIR:
@@ -245,6 +252,8 @@ def draw_player(surface: pygame.Surface, player: Player, ox: int, oy: int) -> No
 
     if player.state is State.PUNCH_CHARGE:
         _draw_charge_ring(surface, player, ox, oy, _charge_frac(player))
+    if player.melee_timer.active:
+        _draw_slash(surface, player, ox, oy)
     if player.state is State.BLOCK:
         _draw_shield(surface, player, rect.move(-ox, -oy))
 
@@ -319,3 +328,32 @@ def _draw_charge_ring(surface: pygame.Surface, player: Player, ox: int, oy: int,
     color = lerp_color(C.COLOR_CHARGE_RING, C.COLOR_GAUNTLET_HOT, frac)
     # The ring fills clockwise from the top.
     pygame.draw.arc(surface, color, box, math.pi / 2 - frac * 2 * math.pi, math.pi / 2, 4)
+
+
+def _draw_slash(surface: pygame.Surface, player: Player, ox: int, oy: int) -> None:
+    """The swipe: a pale crescent around the body on the side that hits, thickest in the
+    middle. Swipes in a combo alternate which end they start from; the finisher is bigger."""
+    hit = player.melee_rect()
+    cx, cy = player.center
+    base = {"up": -math.pi / 2, "down": math.pi / 2}.get(player.melee_dir, 0.0 if player.facing > 0 else math.pi)
+    if player.melee_dir == "up":
+        radius = cy - hit.top
+    elif player.melee_dir == "down":
+        radius = hit.bottom - cy
+    else:
+        radius = abs((hit.right if player.facing > 0 else hit.left) - cx)
+    sweep = math.radians(70 if player.melee_dir == "side" else 50)
+    k = 1.0 - player.melee_timer.left / C.MELEE_ACTIVE_TIME          # 0 -> 1 over the swipe
+    thick = radius * (0.42 if player.melee_finisher else 0.3) * (1.0 - 0.5 * k)
+    flip = -1 if player.melee_combo % 2 else 1
+    outer, inner = [], []
+    steps = 14
+    for i in range(steps + 1):
+        u = i / steps
+        a = base + flip * sweep * (2 * u - 1)
+        t = thick * math.sin(math.pi * u)
+        outer.append((cx + math.cos(a) * radius - ox, cy + math.sin(a) * radius - oy))
+        inner.append((cx + math.cos(a) * (radius - t) - ox, cy + math.sin(a) * (radius - t) - oy))
+    points = outer + inner[::-1]
+    pygame.draw.polygon(surface, C.MELEE_SLASH_COLOR, points)
+    pygame.draw.lines(surface, C.COLOR_INK, False, inner, 2)

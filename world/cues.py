@@ -27,7 +27,8 @@ PLAYER_SOUNDS = {"jump": "jump", "full_charge": "charge_full", "punch": "punch",
                  "jump_cancel": "jump_cancel", "slam_start": "slam_start", "slam_cancel": "slam_cancel",
                  "slam_land": "slam_land", "bhop": "bhop", "slide_start": "slide", "cannon": "cannon",
                  "block_start": "block_start", "block_hit": "block_hit", "empowered": "empowered",
-                 "meteor_rise": "meteor_rise", "meteor_land": "meteor_land", "hurt": "hurt"}
+                 "meteor_rise": "meteor_rise", "meteor_land": "meteor_land", "hurt": "hurt",
+                 "melee": "melee_swing"}
 ENEMY_SOUNDS = {"die": "enemy_die", "shoot": "shoot", "heavy_smash": "heavy_smash", "boss_smash": "boss_smash",
                 "boss_quake": "boss_quake", "boss_charge": "boss_charge", "boss_wall": "boss_wall",
                 "boss_roar": "boss_roar"}
@@ -94,6 +95,8 @@ def on_player_event(world: World, e: PlayerEvent) -> None:
         sfx.play("land", min(1.0, e.strength / 1400))
     if e.kind == "jump":
         fx.dust(e.x, e.y, 4)
+    elif e.kind == "pogo":
+        fx.ring(e.x, e.y, 4, 22, 0.15)
     elif e.kind == "land" and e.strength > C.LAND_DUST_SPEED:
         fx.dust(e.x, e.y, 6)
     elif e.kind == "full_charge":

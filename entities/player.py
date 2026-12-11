@@ -26,6 +26,7 @@ from core.timers import Countdown
 from combat.player_hits import HurtMixin
 from entities.abilities import BlockMixin, PunchMixin, SlamMixin
 from entities.cannon import CannonMixin
+from entities.melee import MeleeMixin
 from entities.meteor import MeteorMixin
 from entities.states import GROUNDED, State
 
@@ -49,7 +50,7 @@ class Afterimage:
     max_life: float
 
 
-class Player(PunchMixin, SlamMixin, BlockMixin, CannonMixin, MeteorMixin, HurtMixin):
+class Player(PunchMixin, SlamMixin, BlockMixin, CannonMixin, MeleeMixin, MeteorMixin, HurtMixin):
     def __init__(self, x: float, y: float) -> None:
         self.body = Body(x, y, C.PLAYER_W, C.PLAYER_H)
         self.state = State.AIR
@@ -95,6 +96,13 @@ class Player(PunchMixin, SlamMixin, BlockMixin, CannonMixin, MeteorMixin, HurtMi
         self.cannon_shots = C.CANNON_SHOTS
         self.cannon_reload = Countdown()
         self.cannon_interval = Countdown()
+        self.melee_timer = Countdown()  # the swipe's hitbox is out
+        self.melee_cd = Countdown()
+        self.melee_dir = "side"         # side | up | down
+        self.melee_combo = 0            # 0, 1, 2 (2 = finisher)
+        self.melee_last = -99.0
+        self.melee_attack = 0
+        self.melee_pogoed = False
 
         # Power Block + Empowered
         self.block_timer = Countdown()  # time left in the current block
@@ -145,7 +153,7 @@ class Player(PunchMixin, SlamMixin, BlockMixin, CannonMixin, MeteorMixin, HurtMi
                         self.slam_land_timer, self.flash, self.charge_flash,
                         self.hurt_timer, self.shockwave_timer, self.block_timer, self.block_cd,
                         self.block_push, self.block_flash, self.empowered, self.hurt_flicker,
-                        self.impact_cancel, self.meteor_timer)
+                        self.impact_cancel, self.meteor_timer, self.melee_timer, self.melee_cd)
 
     # --- helpers ---------------------------------------------------------------
     @property
@@ -235,6 +243,7 @@ class Player(PunchMixin, SlamMixin, BlockMixin, CannonMixin, MeteorMixin, HurtMi
         self.health.update(dt)
         self._update_cannon(dt)
         self._try_fire_cannon(inp)
+        self._try_melee(inp)
         if self.empowered.active and self._step % C.EMPOWER_SPARK_EVERY == 0:
             self._emit("empower_spark", *self.gauntlet_point())
         self._handlers[self.state](dt, inp)

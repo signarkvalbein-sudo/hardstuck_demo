@@ -90,6 +90,10 @@ class Audio:
         self._duck_level = level
         self._duck_until = pygame.time.get_ticks() + round(seconds * 1000)
 
+    def duck_factor(self) -> float:
+        """The ducking level right now (1.0 = not ducked); music follows it too."""
+        return self._duck_level if pygame.time.get_ticks() < self._duck_until else 1.0
+
     def play(self, name: str, scale: float = 1.0, priority: bool = False) -> None:
         """priority: not affected by ducking (the impact sounds themselves)."""
         if not self.enabled or self.volume <= 0:

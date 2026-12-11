@@ -46,7 +46,7 @@ CANCELS: dict[State, str] = {
 # Meteor Strike: you can't be hit and you don't touch anything until the landing.
 METEOR_STATES = {State.METEOR_RISE, State.METEOR_AIM, State.METEOR_FALL}
 
-# States where the Hand Cannon can be fired (it never changes the state).
+# States where the Hand Cannon and the melee swipe can be used (they never change the state).
 CAN_SHOOT = {State.IDLE, State.RUN, State.AIR, State.SLIDE}
 
 # States that stand on the ground and should stay glued to slopes when walking down.

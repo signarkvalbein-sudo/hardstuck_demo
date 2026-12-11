@@ -20,10 +20,11 @@ import pygame
 import config as C
 from core.audio import sfx
 from core.input import Input
+from core.music import MENU_LEVEL, music
 from core.settings import Settings
 from debug import DebugOverlay
 from ui.menus import prepare_fonts, text
-from ui.screens import PauseMenu, TitleScreen
+from ui.screens import CreditsScreen, PauseMenu, TitleScreen
 from world.save import SaveData
 from world.world import World
 
@@ -73,6 +74,16 @@ def start_game(inp: Input, view: pygame.Surface, new: bool) -> World:
     return world
 
 
+def music_track(title: TitleScreen | None, world: World | None) -> str | None:
+    """Which track fits the current scene (core/music.py fades between them)."""
+    if title is not None or world is None:
+        credits = title is not None and isinstance(title.child, CreditsScreen)
+        return C.MUSIC_TRACKS["credits" if credits else "title"]
+    if world.arena is not None and world.arena.state in ("intro", "fight"):
+        return C.MUSIC_TRACKS["boss"]
+    return C.MUSIC_TRACKS.get(world.room.info.area)
+
+
 def main() -> None:
     pygame.init()
     create_window()
@@ -81,16 +92,18 @@ def main() -> None:
     clock = pygame.time.Clock()
     settings = Settings.read()
     sfx.init()
+    music.init()
     prepare_fonts()
-    inp = Input(settings.bindings())
+    inp = Input(settings.bindings(), settings.pad_bindings())
     debug = DebugOverlay()
     world: World | None = None
     title: TitleScreen | None = None
 
     def apply_settings() -> None:
         """Settings changed in a menu: use them now and remember them."""
-        inp.set_bindings(settings.bindings())
+        inp.set_bindings(settings.bindings(), settings.pad_bindings())
         sfx.set_volume(settings.volume)
+        music.set_volume(settings.music_volume)
         if world is not None:
             world.camera.shake_scale = 1.0 if settings.screen_shake else 0.0
             world.reduce_flashing = settings.reduce_flashing
@@ -118,6 +131,9 @@ def main() -> None:
             break
         if "debug" in pressed:
             debug.toggle()
+        music.want(music_track(title, world))
+        menu_open = world is not None and world.overlay is not None
+        music.update((MENU_LEVEL if menu_open else 1.0) * sfx.duck_factor())
 
         if title is not None:            # --- title screen -----------------------------------
             title.update(frame_time)

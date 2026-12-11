@@ -40,9 +40,11 @@ Run: `python -m venv .venv`, `pip install -r requirements.txt`, then `python mai
   `world/rooms/`; check the layout with `python -m world.atlas`.
 - After acceptance: Meteor aim is 3 s and heals 20 hp/s while in the air (user request).
 - IF-4 (per-sequence variation, per-area paper/ink tones, boss minimum tier, beat sounds
-  with ducking): built 2026-12-11, not yet accepted. The plan says to tune its values
-  together with the user.
-- Sounds: placeholders are off. The user will supply real files for `assets/sounds/`
-  (see its README for the 40 names); missing files are silent.
+  with ducking): accepted 2026-12-11.
+- Melee swipe on mouse 5 / F, a Controls tab for rebinding keys, mouse and controller,
+  and music: built 2026-12-11 on request, not yet accepted.
+- Sounds and music: placeholders are off. The user will supply real files for
+  `assets/sounds/` (42 names) and `assets/music/` (6 tracks); see their READMEs.
+  Missing files are silent.
 - The user gave permission (2026-12-06) to build through the stages without waiting for
   approval and to collect questions in a list instead; see the commit messages.

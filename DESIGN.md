@@ -22,14 +22,16 @@ First-time setup (Python 3.11+):
 The game opens on the title screen (Continue / New game / Settings / Credits / Quit).
 Add `--new` to skip the title and start a new game without reading `save.json`.
 
-Controls: A/D run · Space jump (and cancel) · hold right click (or J), release: Rocket Punch ·
+Controls: A/D run · Space jump (and cancel) · mouse 5 (or F): melee swipe ·
+hold right click (or J), release: Rocket Punch ·
 Left Shift (or K): Seismic Slam towards the mouse pointer (once found) · U or left click: Hand Cannon
 towards the pointer · hold E (or L): Power Block (once found) · W/Up: rest at a
 bench, talk to the vendor, take an altar · M or Tab: map · F1 debug · F2 test mode (stay
 Empowered, no punch cooldown) · F3 unlock every ability · F4 test room and back ·
 R back to the last safe ground · Q Meteor Strike · Esc closes a menu, otherwise pauses.
-Keys can be changed in Settings. Controller: left stick / d-pad run, right stick aims,
-A jump, X punch, RB slam, LB or LT block, RT cannon, Y meteor, B interact, Back map, Start pause.
+Every key, mouse button and controller button can be changed in Settings -> Controls.
+Controller: left stick / d-pad run, right stick aims, A jump, X punch, R-stick click melee,
+RB slam, LB or LT block, RT cannon, Y meteor, B interact, Back map, Start pause.
 
 ## Key numbers
 
@@ -294,6 +296,32 @@ the dark beat ducks the other sounds (to 0.35 for 0.45 s) and plays `impact_dark
 silhouette plays `impact_hit`, the return plays `impact_boom` louder at higher tiers.
 Checks: 11/11 (variation differs by seed and is stable per seed, area tones, boss tier,
 beat sounds in order, duck applied); IF-3 18/18, Stage 8 31/31, boss 20/20 still pass.
+Accepted 2026-12-11.
+
+**Melee, Controls tab and music** (built 2026-12-11 on request, not yet accepted).
+- Melee swipe (`entities/melee.py`) on mouse 5 (pygame button 7) or F. Like the Hand Cannon
+  it never changes the state, so it works while running, jumping and sliding. It swipes
+  towards the side you aim at, up when you aim steeply up, and down when you aim steeply
+  down in the air; a down swipe that hits bounces you up (pogo). 14 damage, every third
+  swipe within 0.55 s is a 22-damage finisher with more knockback. Short hit-stop (3 ticks),
+  no overhealth (it is not an ability), fills the Meteor meter, also opens caches. A pale
+  crescent shows the swipe. Numbers: `MELEE_*` in config.
+- Settings has two tabs. General: sound volume, music volume, screen shake, reduce
+  flashing. Controls: every action has two keyboard/mouse cells and two controller cells.
+  SPACE on a cell waits for a key, mouse button (not the wheel), controller button or
+  trigger; ESC cancels; DELETE empties it (never the last keyboard/mouse input). An input
+  taken from another action swaps with the cell's old one. Codes in `settings.json`: key
+  codes, minus the mouse button (-7 = mouse 5), controller buttons, 100 + axis for
+  triggers. An older settings file (keyboard keys only) still loads. A/B/Start stay fixed
+  for menus.
+- Music (`core/music.py`): one looping track streamed with `pygame.mixer.music`, chosen
+  each frame in `main.music_track` (title, credits, the area's track, boss during the
+  fight), faded over 1.2 s, quieter in menus and under impact-frame ducking. Files go in
+  `assets/music/` (see its README); a missing file is silence.
+- Checks: melee 20/20 (side/up/down, combo and finisher, pogo, running, MB5/F/R-stick
+  bindings, music choice), Stage 8 40/40 (tabs, rebinding keys, mouse and controller,
+  DELETE, reset, settings file round trip and the old format), IF-2/3/4, boss, Stage 6,
+  ledge, meteor and fuzz (with melee) still pass.
 
 ## Decisions (made where the brief was open)
 

@@ -622,6 +622,7 @@ KEYS = {
     "debug_test_room": (pygame.K_F4,),   # test aid: go to the Stage 1-5 test room and back
     "debug_meter": (pygame.K_F5,),       # test aid: fill the Meteor Strike meter
     "meteor": (pygame.K_q,),
+    "melee": (pygame.K_f,),               # quick gauntlet swipe (mouse 5 too, see MOUSE_BUTTONS)
     "reset": (pygame.K_r,),
     "quit": (pygame.K_ESCAPE,),          # closes a menu first; opens the pause menu otherwise
     "interact": (pygame.K_w, pygame.K_UP),   # rest at a bench, talk, take an altar
@@ -634,19 +635,50 @@ KEYS = {
     "confirm": (pygame.K_SPACE, pygame.K_RETURN, pygame.K_e, pygame.K_j),
 }
 
-# Mouse buttons (1 = left, 2 = middle, 3 = right).
+# Mouse buttons as pygame numbers them: 1 left, 2 middle, 3 right, 6 side back (mouse 4),
+# 7 side forward (mouse 5). 4 and 5 are the scroll wheel and can't be held, so never bound.
 MOUSE_BUTTONS = {
     "cannon": (1,),
     "punch": (3,),                       # right click (J also works)
+    "melee": (7,),                       # MB5, the front side button (F also works)
 }
+MOUSE_HELD_INDEX = {1: 0, 2: 1, 3: 2, 6: 3, 7: 4}   # button -> index in mouse.get_pressed(5)
+
+# --- Melee: a quick gauntlet swipe that never changes the player's state ------------------
+# Aim above MELEE_VERTICAL_ANGLE degrees swipes up; below minus that, in the air, swipes down
+# and bounces you off what you hit (a pogo). Every third swipe in a row is a heavier finisher.
+MELEE_DAMAGE = 14.0
+MELEE_FINISHER_DAMAGE = 22.0
+MELEE_ACTIVE_TIME = 0.10                 # the hitbox lasts this long
+MELEE_COOLDOWN = 0.30                    # time between swipes
+MELEE_COMBO_WINDOW = 0.55                # a swipe this soon after the last continues the combo
+MELEE_REACH = 46                         # px in front of the body (sideways swipe)
+MELEE_HEIGHT = 46                        # px tall (sideways swipe)
+MELEE_REACH_V = 50                       # px above / below the body (up / down swipe)
+MELEE_WIDTH_V = 58                       # px wide (up / down swipe)
+MELEE_VERTICAL_ANGLE = 55
+MELEE_KNOCKBACK = (160.0, -60.0)         # sideways swipe
+MELEE_FINISHER_KNOCKBACK = (420.0, -140.0)
+MELEE_UP_KNOCKBACK = -260.0              # vy given by an up swipe
+MELEE_POGO_SPEED = 620.0                 # player vy (up) after a down swipe connects
+MELEE_HITSTOP = 3                        # freeze ticks per hit (a normal hit is 8)
+MELEE_SHAKE = 0.08
+MELEE_SLASH_COLOR = (236, 226, 210)      # the pale arc drawn for the swipe
 
 # --- Stage 8: menus, settings, sound, controller ------------------------------------
 SETTINGS_FILE = "settings.json"
-REBINDABLE = ("left", "right", "jump", "punch", "slam", "block", "cannon", "meteor", "interact", "map")
-ACTION_NAMES = {"left": "Run left", "right": "Run right", "jump": "Jump / cancel", "punch": "Rocket Punch",
+REBINDABLE = ("left", "right", "jump", "melee", "punch", "slam", "block", "cannon", "meteor", "interact",
+              "map")
+BINDING_SLOTS = 2                        # inputs per action, for keyboard/mouse and for the controller
+ACTION_NAMES = {"left": "Run left", "right": "Run right", "jump": "Jump / cancel", "punch": "Rocket Punch", "melee": "Melee swipe",
                 "slam": "Seismic Slam", "block": "Power Block", "cannon": "Hand Cannon",
                 "meteor": "Meteor Strike", "interact": "Rest / talk / take", "map": "Map"}
 DEFAULT_VOLUME = 0.7                     # 0..1, master volume for every sound
+DEFAULT_MUSIC_VOLUME = 0.5               # 0..1, music volume
+MUSIC_FADE = 1.2                         # s: one track fades out, the next fades in
+# Music: assets/music/<name>.ogg (or .mp3 / .wav), looped. A missing file is silence.
+MUSIC_TRACKS = {"title": "title", "credits": "credits", "boss": "boss",
+                1: "area1", 2: "area2", 3: "area3"}   # area number -> track
 VOLUME_STEP = 0.1
 TITLE_NAME = "HARD PLAT"
 TITLE_TAGLINE = "a gauntlet in the dark"
@@ -682,22 +714,28 @@ SOUNDS = {
     "gate": (90, 60, 0.5, 0.9, 0.7),
     "impact_dark": (180, 60, 0.12, 0.6, 0.4), "impact_hit": (900, 200, 0.1, 0.9, 0.8),
     "impact_boom": (70, 25, 0.8, 1.0, 1.0),
+    "melee_swing": (500, 300, 0.07, 0.8, 0.3), "melee_hit": (260, 120, 0.08, 0.7, 0.5),
 }
 
 # Controller (pygame joystick, Xbox-style button numbers as SDL reports them on Windows).
 PAD_DEADZONE = 0.35                      # stick movement smaller than this is ignored
 PAD_AIM_DISTANCE = 220                   # px from the player: where the right stick puts the aim
 PAD_TRIGGER_AT = 0.5                     # a trigger counts as pressed past this
-PAD_BUTTONS = {                          # button number -> actions
-    0: ("jump", "confirm"),              # A
-    1: ("interact", "menu_back"),        # B
-    2: ("punch",),                       # X
-    3: ("meteor",),                      # Y
-    4: ("block",),                       # LB
-    5: ("slam",),                        # RB
-    6: ("map",),                         # Back / View
-    7: ("quit",),                        # Start / Menu: pause
+# Controller codes: a button's number, or PAD_TRIGGER_CODE + axis for a trigger (104 = LT).
+PAD_TRIGGER_CODE = 100
+PAD_MENU = {0: ("confirm",), 1: ("menu_back",), 7: ("quit",)}   # fixed: A, B, Start
+PAD_DEFAULTS = {                         # rebindable game actions (settings -> Controls)
+    "jump": (0,),                        # A
+    "interact": (1,),                    # B
+    "punch": (2,),                       # X
+    "meteor": (3,),                      # Y
+    "block": (4, 104),                   # LB, LT
+    "slam": (5,),                        # RB
+    "cannon": (105,),                    # RT
+    "melee": (9,),                       # right stick click
+    "map": (6,),                         # Back / View
 }
-PAD_TRIGGERS = {4: ("block",), 5: ("cannon",)}   # axis number -> actions (LT, RT)
+PAD_NAMES = {0: "A", 1: "B", 2: "X", 3: "Y", 4: "LB", 5: "RB", 6: "Back", 7: "Start", 8: "L-stick",
+             9: "R-stick", 104: "LT", 105: "RT"}
 PAD_AXES = (0, 1, 2, 3)                  # left x, left y, right x, right y
 

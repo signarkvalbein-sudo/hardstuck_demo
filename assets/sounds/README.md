@@ -11,7 +11,7 @@ them to about -1 dB peak; the game sets each sound's volume (`config.SOUNDS`, la
 | `land` | landing from a fall (louder when faster) |
 | `charge_full` | the punch reaches full charge (the 'click') |
 | `punch` | Rocket Punch released |
-| `hit` | any attack hits an enemy (louder for bigger damage) |
+| `hit` | any attack except the melee swipe hits an enemy (louder for bigger damage) |
 | `wall_slam` | an enemy is knocked into a wall |
 | `wall_hit` | your punch hits a wall |
 | `jump_cancel` | punch jump cancel |
@@ -47,3 +47,5 @@ them to about -1 dB peak; the game sets each sound's volume (`config.SOUNDS`, la
 | `impact_dark` | impact frames start (a short inhale / whoosh; other sounds duck under it) |
 | `impact_hit` | impact frames: the black-on-paper beat (a sharp, bright crack) |
 | `impact_boom` | impact frames end: colour comes back (the big boom and debris) |
+| `melee_swing` | melee swipe (a short, quick whoosh; it plays a lot, so keep it light) |
+| `melee_hit` | a melee swipe hits an enemy (a dry, snappy smack, lighter than `hit`) |
