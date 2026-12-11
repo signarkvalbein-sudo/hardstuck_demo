@@ -88,13 +88,17 @@ def on_enemy_event(world: World, enemy: Enemy, e: EnemyEvent) -> None:
 
 
 def charge_sound(world: World) -> None:
-    """The charge sound plays from the moment the punch starts charging and is cut as soon
-    as the charge ends for any reason (released, hurt, cancelled)."""
+    """The charge sound plays from the moment the punch starts charging; if you keep holding
+    after it ends, "charge_hold" takes over (and starts again if it runs out). Both are cut
+    as soon as the charge ends for any reason (released, hurt, cancelled)."""
     charging = world.player.state is State.PUNCH_CHARGE
     if charging and not world.was_charging:
         sfx.play("charge")
+    elif charging and not sfx.is_playing("charge") and not sfx.is_playing("charge_hold"):
+        sfx.play("charge_hold")
     elif world.was_charging and not charging:
         sfx.stop("charge")
+        sfx.stop("charge_hold")
     world.was_charging = charging
 
 

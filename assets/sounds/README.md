@@ -14,6 +14,7 @@ The game picks one at random each time, never the same one twice in a row. Used 
 | `jump` | every jump |
 | `land` | landing from a fall (louder when faster) |
 | `charge` | plays from the moment the punch starts charging; cut off when the charge ends |
+| `charge_hold` | takes over when `charge` has finished and you still hold (starts again if it runs out); cut off too |
 | `charge_full` | the punch reaches full charge (a short extra click on top, optional) |
 | `punch` | Rocket Punch released |
 | `hit` | any attack except the melee swipe hits an enemy (louder for bigger damage) |

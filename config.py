@@ -715,6 +715,7 @@ SOUNDS = {
     "impact_dark": (180, 60, 0.12, 0.6, 0.4), "impact_hit": (900, 200, 0.1, 0.9, 0.8),
     "impact_boom": (70, 25, 0.8, 1.0, 1.0),
     "charge": (200, 600, 1.0, 0.3, 0.45),   # plays while the punch charges, cut when it ends
+    "charge_hold": (600, 600, 1.0, 0.3, 0.45),  # takes over after "charge" while still held (loops)
     "melee_swing": (500, 300, 0.07, 0.8, 0.3), "melee_hit": (260, 120, 0.08, 0.7, 0.5),
 }
 

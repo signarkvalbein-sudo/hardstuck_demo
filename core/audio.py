@@ -137,6 +137,10 @@ class Audio:
         if channel is not None:
             self._channels[name] = channel
 
+    def is_playing(self, name: str) -> bool:
+        channel = self._channels.get(name)
+        return channel is not None and channel.get_busy() and channel.get_sound() in self.sounds.get(name, ())
+
     def stop(self, name: str, fade: float = 0.06) -> None:
         """Cut a sound that is still playing (the punch charge when you let go), with a tiny
         fade so it doesn't click."""
