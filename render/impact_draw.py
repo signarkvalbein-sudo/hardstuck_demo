@@ -14,6 +14,10 @@ random.Random(seed), so they differ between hits but stay put within one sequenc
 A Meteor Strike (IF-3) gets a radial burst of lines instead of streaks, a shockwave ring
 around the landing point and the orange tint. With Reduce flashing on, the paper is
 mid-grey instead of white (and the director never asks for negative or ink).
+
+IF-4: paper, ink and terrain take the area's tones, and every sequence draws a few numbers
+of its own from its seed (line count, a small tilt of the streaks, star and ring size,
+zoom), so ten punches in a row never look the same.
 """
 from __future__ import annotations
 
@@ -52,17 +56,31 @@ class ImpactRenderer:
         self.tier = tier
         self.meteor = event.kind == "meteor"
         self.tint: Color = IMP["tint"][event.kind]
-        self.paper: Color = IMP["reduced_paper"] if reduced else IMP["paper"]
-        self.terrain: Color = IMP["reduced_terrain"] if reduced else IMP["terrain"]
+        tones = IMP["area_tones"].get(event.area, IMP["area_tones"][1])
+        self.ink: Color = tones["ink"]
+        self.paper: Color = IMP["reduced_paper"] if reduced else tones["paper"]
+        self.terrain: Color = IMP["reduced_terrain"] if reduced else tones["terrain"]
         self.contact = (round(event.contact[0]), round(event.contact[1]))
-        # The star lies along the blow; the meteor's lies along the ground it hit.
-        self.star_dir = (1.0, 0.0) if self.meteor else event.direction
-        self.ring = round(C.METEOR_RADIUS * IMP["meteor_ring"]) if self.meteor else 0
         rng = random.Random(event.seed)
+        var = IMP["variation"]
+
+        def vary(key: str) -> float:
+            return rng.uniform(1.0 - var[key], 1.0 + var[key])
+
+        tilt = math.radians(rng.uniform(-var["angle_deg"], var["angle_deg"]))
+        dx, dy = event.direction
+        direction = (dx * math.cos(tilt) - dy * math.sin(tilt), dx * math.sin(tilt) + dy * math.cos(tilt))
+        self.star_scale = vary("star_scale")
+        self.zoom = IMP["zoom"][tier] + rng.uniform(-var["zoom"], var["zoom"])
+        # The star lies along the blow; the meteor's lies along the ground it hit.
+        self.star_dir = (1.0, 0.0) if self.meteor else direction
+        self.ring = round(C.METEOR_RADIUS * IMP["meteor_ring"] * vary("ring_scale")) if self.meteor else 0
         if self.meteor:
-            self.lines = _radial_lines(rng, self.contact, IMP["meteor_lines"][tier])
+            count = max(6, round(IMP["meteor_lines"][tier] * vary("line_count")))
+            self.lines = _radial_lines(rng, self.contact, count)
         else:
-            self.lines = _speed_lines(rng, self.contact, event.direction, IMP["lines"][tier])
+            count = max(6, round(IMP["lines"][tier] * vary("line_count")))
+            self.lines = _speed_lines(rng, self.contact, direction, count)
         self.cracks = _cracks(rng, event.wall_point, event.direction, tier) if event.wall_point else []
         self._base: pygame.Surface | None = None
         self._gray: pygame.Surface | None = None
@@ -71,7 +89,7 @@ class ImpactRenderer:
     def render(self, name: str) -> pygame.Surface:
         image = getattr(self, "_" + name)()
         if name in ZOOMED:
-            image = _zoom(image, self.contact, IMP["zoom"][self.tier])
+            image = _zoom(image, self.contact, self.zoom)
         return image
 
     # --- beats ----------------------------------------------------------------------
@@ -89,23 +107,23 @@ class ImpactRenderer:
             out = pygame.Surface((C.VIEW_W, C.VIEW_H)).convert()
             out.fill(self.paper)
             out.blit(_solid(self.layers.terrain, self.terrain), (0, 0))
-            _draw_cracks(out, self.cracks, self.paper, IMP["ink"])
-            out.blit(_solid(self.layers.actors, IMP["ink"]), (0, 0))
-            _draw_lines(out, self.lines, IMP["ink"])
-            self._draw_ring(out, IMP["ink"])
+            _draw_cracks(out, self.cracks, self.paper, self.ink)
+            out.blit(_solid(self.layers.actors, self.ink), (0, 0))
+            _draw_lines(out, self.lines, self.ink)
+            self._draw_ring(out, self.ink)
             self._base = out
         return self._base
 
     def _silhouette(self) -> pygame.Surface:
         out = self._silhouette_base().copy()
-        _star(out, self.contact, self.star_dir, self.tint, 1.0)
+        _star(out, self.contact, self.star_dir, self.tint, self.star_scale)
         return out
 
     def _negative(self) -> pygame.Surface:
         """The silhouette inverted, with a soft glow and a white star on the contact point."""
         out = pygame.transform.invert(self._silhouette_base())
         _add_glow(out, self.contact, IMP["negative_glow_radius"], self.tint)
-        _star(out, self.contact, self.star_dir, (255, 255, 255), 1.15)
+        _star(out, self.contact, self.star_dir, (255, 255, 255), 1.15 * self.star_scale)
         return out
 
     def _ink(self) -> pygame.Surface:
@@ -115,12 +133,12 @@ class ImpactRenderer:
         out = pygame.Surface((C.VIEW_W, C.VIEW_H)).convert()
         out.fill(self.paper)
         # inverse_set=True: set the pixels that ARE within `cut` of black (the darker ones).
-        pygame.transform.threshold(out, gray, (0, 0, 0), (cut, cut, cut), IMP["ink"], 1, None, True)
-        out.blit(_solid(self.layers.actors, IMP["ink"]), (0, 0))
-        _draw_lines(out, self.lines, IMP["ink"])
-        _draw_cracks(out, self.cracks, self.paper, IMP["ink"], wide=True)
-        self._draw_ring(out, IMP["ink"])
-        _star(out, self.contact, self.star_dir, IMP["ink"], 0.9)
+        pygame.transform.threshold(out, gray, (0, 0, 0), (cut, cut, cut), self.ink, 1, None, True)
+        out.blit(_solid(self.layers.actors, self.ink), (0, 0))
+        _draw_lines(out, self.lines, self.ink)
+        _draw_cracks(out, self.cracks, self.paper, self.ink, wide=True)
+        self._draw_ring(out, self.ink)
+        _star(out, self.contact, self.star_dir, self.ink, 0.9 * self.star_scale)
         return out
 
     def _tint(self) -> pygame.Surface:

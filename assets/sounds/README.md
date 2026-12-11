@@ -44,3 +44,6 @@ them to about -1 dB peak; the game sets each sound's volume (`config.SOUNDS`, la
 | `menu_move` | moving through a menu |
 | `menu_confirm` | choosing in a menu |
 | `gate` | the boss gate shuts or opens |
+| `impact_dark` | impact frames start (a short inhale / whoosh; other sounds duck under it) |
+| `impact_hit` | impact frames: the black-on-paper beat (a sharp, bright crack) |
+| `impact_boom` | impact frames end: colour comes back (the big boom and debris) |

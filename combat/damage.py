@@ -73,6 +73,9 @@ class Health:
         self.hp = max(0.0, self.hp - damage)
         return False
 
+    def heal(self, amount: float) -> None:
+        self.hp = min(MAX_HP, self.hp + amount)
+
     def refill(self) -> None:
         self.hp = MAX_HP
         self.overhealth = 0.0

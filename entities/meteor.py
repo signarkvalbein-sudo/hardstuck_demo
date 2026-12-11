@@ -64,6 +64,7 @@ class MeteorMixin:
 
     def _update_meteor_rise(self: Player, dt: float, inp: Input) -> None:
         self.health.invuln.start(0.1)
+        self.health.heal(C.METEOR_HEAL_PER_SECOND * dt)
         if not self.meteor_timer.active:
             self.body.vy = 0.0
             self.meteor_timer.start(C.METEOR_AIM_TIME)
@@ -71,6 +72,7 @@ class MeteorMixin:
 
     def _update_meteor_aim(self: Player, dt: float, inp: Input) -> None:
         self.health.invuln.start(0.1)
+        self.health.heal(C.METEOR_HEAL_PER_SECOND * dt)       # out of sight: catch your breath
         direction = inp.axis_x()
         if direction:
             self.facing = direction

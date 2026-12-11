@@ -30,25 +30,19 @@ Run: `python -m venv .venv`, `pip install -r requirements.txt`, then `python mai
 - A stage is finished only when the user writes "Stage N accepted" (or
   "Stage IF-N accepted").
 
-## Status (2026-12-06)
+## Status (2026-12-11)
 - Stages 1–4: accepted and committed.
-- Stage 5 (Hollow Knight look): built, not yet accepted. Extras added on request:
-  slam momentum, punches that follow slopes, the quake wave, Hand Cannon pellets with
-  damage falloff, 20 s Empowered, a 5 s block that damage doesn't cancel, and a soft
-  hurt vignette.
-- Impact frames IF-1: accepted (2026-12-06). IF-2 (full punch recipe, tiers, fatigue,
-  wall cracks, zoom, return with time ramp, one beat per frame): built 2026-12-06 on the
-  Windows desktop, not yet accepted. IF-3 needs Meteor Strike (Stage 7) and a settings
-  screen, so it comes after Stage 7.
-- Stage 6 (world: 23 rooms, transitions, benches, save file, shade, map, shop,
-  breakable walls, abilities from altars): built 2026-12-06, not yet accepted.
-  Rooms are text files in `world/rooms/`; check the layout with `python -m world.atlas`.
-- Stage 7 (Meteor Strike on Q, the Bellwarden boss in `a1_throne` above the attic):
-  built 2026-12-06, not yet accepted.
-- Stage 8 (title, pause, settings with key rebinding, controller, placeholder sounds,
-  credits, direction signs): built 2026-12-06, not yet accepted.
-- IF-3 (meteor impact frames, flash limiter, Reduce flashing): built 2026-12-06, not yet
-  accepted. Next: IF-4 (polish, sound hooks for the beats).
-- Sounds: files in `assets/sounds/` (see its README); missing files are silent.
+- Stage 5 (Hollow Knight look): built. Extras added on request: slam momentum, punches
+  that follow slopes, the quake wave, Hand Cannon pellets with damage falloff,
+  20 s Empowered, a 5 s block that damage doesn't cancel, and a soft hurt vignette.
+- Impact frames IF-1: accepted (2026-12-06).
+- Stages 6, 7, 8 and IF-2, IF-3: accepted (2026-12-11). Rooms are text files in
+  `world/rooms/`; check the layout with `python -m world.atlas`.
+- After acceptance: Meteor aim is 3 s and heals 20 hp/s while in the air (user request).
+- IF-4 (per-sequence variation, per-area paper/ink tones, boss minimum tier, beat sounds
+  with ducking): built 2026-12-11, not yet accepted. The plan says to tune its values
+  together with the user.
+- Sounds: placeholders are off. The user will supply real files for `assets/sounds/`
+  (see its README for the 40 names); missing files are silent.
 - The user gave permission (2026-12-06) to build through the stages without waiting for
   approval and to collect questions in a list instead; see the commit messages.

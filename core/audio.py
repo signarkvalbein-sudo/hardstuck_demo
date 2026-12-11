@@ -48,6 +48,8 @@ class Audio:
         self.sounds: dict[str, pygame.mixer.Sound] = {}
         self.base: dict[str, float] = {}
         self._last: dict[str, int] = {}
+        self._duck_until = 0              # ms: until then, ordinary sounds play quieter
+        self._duck_level = 1.0
 
     def init(self) -> None:
         """Open the audio device and build the sounds (once, at startup)."""
@@ -83,7 +85,13 @@ class Audio:
     def set_volume(self, volume: float) -> None:
         self.volume = volume
 
-    def play(self, name: str, scale: float = 1.0) -> None:
+    def duck(self, level: float, seconds: float) -> None:
+        """Make every ordinary sound quieter for a moment (the impact frames' dark beat)."""
+        self._duck_level = level
+        self._duck_until = pygame.time.get_ticks() + round(seconds * 1000)
+
+    def play(self, name: str, scale: float = 1.0, priority: bool = False) -> None:
+        """priority: not affected by ducking (the impact sounds themselves)."""
         if not self.enabled or self.volume <= 0:
             return
         snd = self.sounds.get(name)
@@ -93,6 +101,8 @@ class Audio:
         if now - self._last.get(name, -10_000) < MIN_GAP * 1000:
             return
         self._last[name] = now
+        if not priority and now < self._duck_until:
+            scale *= self._duck_level
         snd.set_volume(min(1.0, self.base[name] * scale * self.volume))
         snd.play()
 

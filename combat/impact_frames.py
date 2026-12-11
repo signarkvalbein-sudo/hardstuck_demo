@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 
 import pygame
 
@@ -58,6 +58,7 @@ class ImpactEvent:
     boss: bool = False
     seed: int = 0
     camera: tuple[int, int] = (0, 0)    # camera offset when it happened (screen -> world)
+    area: int = 1                       # the room's area: paper and ink tones (IF-4)
 
     @property
     def world_contact(self) -> tuple[float, float]:
@@ -95,6 +96,7 @@ class ImpactSequence:
         self.return_started = False
         self._rest_this_frame = False     # the hit's frame already drew `dark`: draw nothing more
         self.tracker = tracker or FlashTracker()
+        self.on_beat: Callable[[str], None] | None = None   # sound hooks: called as a beat starts
         self.flashes = 0                  # most flashes in any second so far (F1 overlay)
 
     # --- playing --------------------------------------------------------------------
@@ -107,7 +109,11 @@ class ImpactSequence:
         return self.tier < self.raw_tier
 
     def tick(self) -> None:
+        before = self.current()
         self.ticks += 1
+        after = self.current()
+        if after is not None and after is not before and self.on_beat is not None:
+            self.on_beat(after.name)
 
     def _locate(self) -> tuple[Beat | None, int]:
         """The beat playing now and how many ticks into it we are."""
@@ -239,6 +245,9 @@ class ImpactDirector:
         tier = raw
         if since < IMP["min_seconds_between"] * C.UPDATE_HZ:
             tier = max(0, raw - 1)        # fatigue: a second impact right after is shorter
+        if event.boss:                    # the boss always gets a proper sequence
+            tier = max(tier, IMP["boss_min_tier"])
+            raw = max(raw, tier)
         return tier, raw, score
 
     @staticmethod

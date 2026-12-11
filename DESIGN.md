@@ -61,7 +61,7 @@ A jump, X punch, RB slam, LB or LT block, RT cannon, Y meteor, B interact, Back 
 | Punch damage / knockback | 30–80 / 500–1100 px/s by charge, +180 lift; stops at the first enemy |
 | Knockback drag | 1800 px/s² → a full punch pushes ~10 tiles |
 | Wall slam | impact ≥ 350 px/s: +40 damage, 0.5 s stun (wall within ~9 tiles at full charge) |
-| Meteor Strike (Q) | meter fills from damage dealt; rise (no collision) → aim (hidden, A/D steers the target, camera zooms out to 0.87) → fall; blast 150 → 50 damage over 160 px, overhealth +60, quake waves both ways |
+| Meteor Strike (Q) | meter fills from damage dealt; rise (no collision) → aim 3 s (hidden, A/D steers the target, camera zooms out to 0.87) → fall; heals 20 hp/s during rise and aim; blast 150 → 50 damage over 160 px, overhealth +60, quake waves both ways |
 | Bellwarden (boss) | 1400 HP, phase 2 at 50 % (invulnerable roar); order smash, charge, smash, quake; walk 140/175 px/s up to 5 s, then it charges instead |
 | Boss attacks | smash 60 (block = 25 %), quake 30 unblockable (stand on a ledge), charge (hurtbox 26 px lower; jump it) → wall → 2.4/2.0 s stagger; phase 2 smash sends a floor wave |
 | Slam shockwave | 25 damage, push 260 + lift 380, 1.5 s slow at 50 %, 96 px radius, 40 px high |
@@ -263,8 +263,8 @@ the right stick moves the aim. New direction signs in the Crossroads, the Tower 
 the Long Hall, and a new-game banner pointing at the pause hint. Checks: 30/30 Stage 8
 checks, the real main loop driven by scripted key presses (title → game → pause → quit).
 
-**Impact frames IF-3 — Meteor Strike and flash safety** (built 2026-12-06, not yet
-accepted). A Meteor Strike that hits at least one enemy raises an ImpactEvent (kind
+**Impact frames IF-3 — Meteor Strike and flash safety** (built 2026-12-06, accepted
+2026-12-11). A Meteor Strike that hits at least one enemy raises an ImpactEvent (kind
 `meteor`); one that hits nothing just lands with the old freeze and white flash. The meteor
 recipe is longer (617 ms, 700 ms at tier 3), its lines are a radial burst around the landing
 point (mostly from above), every beat has a shockwave ring (ink, white in the negative, pale
@@ -279,6 +279,21 @@ at 3, Reduce flashing at most 1 flash and no picture above 0.5 luminance).
 
 Sounds: placeholders are off now (`PLACEHOLDER_SOUNDS`); real files go in `assets/sounds/`
 (list in `assets/sounds/README.md`), and a missing file is silent.
+
+Accepted 2026-12-11: Stages 6, 7, 8, IF-2 and IF-3. Changes asked for at the same time: the
+Meteor aim lasts 3 s (`METEOR_AIM_TIME`) and the player heals 20 hp/s while rising and
+aiming (`METEOR_HEAL_PER_SECOND`, `Health.heal`, capped at max hp).
+
+**Impact frames IF-4 — polish and beat sounds** (built 2026-12-11, not yet accepted).
+Every sequence varies a little from its seed (`IMPACT["variation"]`): line count ±20 %,
+line tilt ±7°, star size ±15 %, ring size ±12 %, zoom ±0.015, so two punches never look
+identical. Paper, ink and terrain tones come from the area (`IMPACT["area_tones"]`: 1 Lantern
+Crossing cold blue-violet, 2 Overgrown Reach deep teal, 3 Glass Mines pink-violet); `ImpactEvent.area` is set from the
+room. A hit on the boss is always at least tier 2 (`boss_min_tier`). Beats play sounds:
+the dark beat ducks the other sounds (to 0.35 for 0.45 s) and plays `impact_dark`, the
+silhouette plays `impact_hit`, the return plays `impact_boom` louder at higher tiers.
+Checks: 11/11 (variation differs by seed and is stable per seed, area tones, boss tier,
+beat sounds in order, duck applied); IF-3 18/18, Stage 8 31/31, boss 20/20 still pass.
 
 ## Decisions (made where the brief was open)
 

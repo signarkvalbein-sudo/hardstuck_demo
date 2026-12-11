@@ -8,6 +8,7 @@ import pygame
 
 import config as C
 from combat.impact_frames import ImpactEvent, Layers, build_sequence
+from core.audio import sfx
 from render.art import draw_player
 from render.art_enemies import draw_enemy
 from render.props import draw_walls
@@ -23,11 +24,26 @@ class ImpactMixin:
         plan = self.impact_director.plan(event, self.ticks, self.impact)
         if plan is None:
             return False
+        event.area = self.room.info.area
         self.impact = self.last_impact = build_sequence(
             event, self._capture_layers(), *plan, tracker=self.flash_tracker, now=self.ticks,
             reduced=self.reduce_flashing)
+        self.impact.on_beat = self._impact_beat_sound
+        self._impact_beat_sound("dark")
         self.player.impact_cancel.start(C.IMPACT["cancel_window"])
         return True
+
+    def _impact_beat_sound(self: World, beat: str) -> None:
+        """Sound hooks on the beats: dark ducks everything else, the silhouette is a sharp hit,
+        and the return is the boom (bigger for higher tiers)."""
+        imp, tier = C.IMPACT, self.impact.tier if self.impact else 1
+        if beat == "dark":
+            sfx.duck(imp["duck_level"], imp["duck_time"])
+            sfx.play("impact_dark", priority=True)
+        elif beat == "silhouette":
+            sfx.play("impact_hit", priority=True)
+        elif beat == "return":
+            sfx.play("impact_boom", 0.6 + 0.15 * tier, priority=True)
 
     def start_screen_flash(self: World, seconds: float) -> None:
         """A plain full-screen white flash (meteor landing without a sequence): counted by the

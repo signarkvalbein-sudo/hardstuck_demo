@@ -392,9 +392,7 @@ IMPACT = {
     "enabled": True,
     "tint": {"empowered_punch": (120, 90, 255),   # the attack's colour: blue-violet punch...
              "meteor": (255, 150, 40)},             # ...orange meteor (not red: red flashes are unsafe)
-    "paper": (242, 238, 228),            # silhouette background
-    "ink": (12, 10, 18),                 # silhouette actors
-    "terrain": (206, 200, 190),          # the room as a faint grey shape on the paper
+    # Paper (silhouette background), ink (actors) and terrain tones: see "area_tones" below.
     "dark_level": 0.30,                  # the dark beat: the real frame at 30 % brightness
     "dark_glow_radius": 34,              # small glow growing at the contact point in the dark beat
     "negative_glow_radius": 70,
@@ -437,6 +435,22 @@ IMPACT = {
     # Reduce flashing (settings): negative and ink become tint, paper-white becomes mid-grey.
     "reduced_paper": (118, 114, 110),
     "reduced_terrain": (92, 88, 86),
+    # IF-4: no two impacts look the same. Each sequence draws its own numbers (from its seed):
+    "variation": {"line_count": 0.2,     # line count x 0.8 .. 1.2
+                  "angle_deg": 7.0,      # the punch streaks tilt up to this much
+                  "star_scale": 0.15,    # star size x 0.85 .. 1.15
+                  "ring_scale": 0.12,    # meteor ring radius x 0.88 .. 1.12
+                  "zoom": 0.015},        # punch-in zoom +- this
+    # Paper, ink and terrain tones per area (IF-4): each area's own colour in the drawings.
+    "area_tones": {
+        1: {"paper": (236, 238, 246), "ink": (10, 10, 22), "terrain": (196, 200, 214)},   # cold blue-violet
+        2: {"paper": (232, 240, 236), "ink": (3, 13, 18), "terrain": (190, 206, 202)},    # deep teal
+        3: {"paper": (246, 236, 244), "ink": (30, 16, 42), "terrain": (214, 196, 214)},   # pink-violet
+    },
+    "boss_min_tier": 2,                  # a hit on the boss is never smaller than tier 2 (not even fatigued)
+    # Sound hooks on the beats: dark ducks other sounds, silhouette a sharp hit, return the boom.
+    "duck_level": 0.35,                  # other sounds play at this volume...
+    "duck_time": 0.45,                   # ...for this long after the dark beat starts
     "zoom": {0: 1.03, 1: 1.04, 2: 1.07, 3: 1.10},   # punch-in towards the contact point (beats 2-5)
     "shake": {0: 0.25, 1: 0.35, 2: 0.5, 3: 0.65},   # trauma added when `return` starts
     "return_ease": 1.5,                  # world speed during return = progress ** this
@@ -523,7 +537,7 @@ MAP_PLAYER_BLINK = 3.0       # blinks per second
 METEOR_METER_MAX = 600.0     # damage you must deal to fill the meter (Q when full)
 METEOR_RISE_SPEED = 1500.0   # leap straight up and out of sight...
 METEOR_RISE_TIME = 0.3
-METEOR_AIM_TIME = 2.0        # ...then steer the target circle with A/D for up to 2 s...
+METEOR_AIM_TIME = 3.0        # ...then steer the target circle with A/D for up to 3 s (Sjef: 2 s was too short)...
 METEOR_AIM_SPEED = 620.0
 METEOR_FALL_SPEED = 2600.0   # ...and crash down (Q, J or Space drops early)
 METEOR_DROP_HEIGHT = 9       # tiles above the target you fall from (less under a ceiling)
@@ -533,6 +547,7 @@ METEOR_DAMAGE_EDGE = 50.0    # ...to the edge
 METEOR_KNOCKBACK = 700.0     # outwards, plus lift
 METEOR_LIFT = 480.0
 METEOR_OVERHEALTH = 60.0     # The Best Defense: more per enemy than a normal hit
+METEOR_HEAL_PER_SECOND = 20.0  # masks refill while you rise and aim (a full 3.3 s heals ~2 masks)
 METEOR_LAND_TIME = 0.3       # landing lag
 METEOR_HITSTOP = 22          # the longest freeze and the biggest shake in the game
 METEOR_SHAKE = 1.0
@@ -665,6 +680,8 @@ SOUNDS = {
     "door": (200, 150, 0.15, 0.3, 0.2), "die": (300, 60, 0.9, 0.3, 0.6),
     "menu_move": (700, 700, 0.03, 0.0, 0.2), "menu_confirm": (600, 900, 0.07, 0.0, 0.3),
     "gate": (90, 60, 0.5, 0.9, 0.7),
+    "impact_dark": (180, 60, 0.12, 0.6, 0.4), "impact_hit": (900, 200, 0.1, 0.9, 0.8),
+    "impact_boom": (70, 25, 0.8, 1.0, 1.0),
 }
 
 # Controller (pygame joystick, Xbox-style button numbers as SDL reports them on Windows).
