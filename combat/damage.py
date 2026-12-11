@@ -27,6 +27,8 @@ CONTACT_IMMUNE = {State.PUNCH_FLIGHT, State.SLAM_FALL} | METEOR_STATES
 
 
 MAX_HP = C.PLAYER_MASKS * C.MASK_HP
+# Which sound a hit makes, by attack kind (anything else: "hit").
+HIT_SOUNDS = {"melee": "melee_hit", "punch": "punch_hit"}
 
 
 @dataclass
@@ -124,7 +126,7 @@ def _player_attacks(world: World) -> None:
             contact = box.rect.clip(enemy.hurtbox).center
             hit_enemy(world, enemy, box.damage, kvx, kvy, contact, kvx and (1 if kvx > 0 else -1),
                       hitstop=box.hitstop, shake=box.shake, sparks=6 if box.kind == "melee" else 10,
-                      sound="melee_hit" if box.kind == "melee" else "hit")
+                      sound=HIT_SOUNDS.get(box.kind, "hit"))
             if box.kind == "melee":
                 player.melee_connected()
             if box.overhealth:
@@ -171,7 +173,8 @@ def _splash(world: World, box: Hitbox, target: Enemy, kvx: float, kvy: float) ->
         if other is target or other.dead or other.dying or not area.colliderect(other.hurtbox):
             continue
         if other.hit_memory.first_hit(box.attack_id):
-            hit_enemy(world, other, box.damage, kvx, kvy, other.center, 1 if kvx > 0 else -1, hitstop=0)
+            hit_enemy(world, other, box.damage, kvx, kvy, other.center, 1 if kvx > 0 else -1, hitstop=0,
+                      sound="punch_hit")
             hit.append(other)
             if box.overhealth:
                 world.player.health.gain_overhealth(C.OVERHEALTH_PER_HIT)
@@ -321,6 +324,6 @@ class Pellet:
                 k = C.CANNON_FALLOFF_MULTS[self.tier]
                 hit_enemy(world, enemy, C.CANNON_PELLET_DAMAGE * k, dx * C.CANNON_KNOCKBACK * k,
                           dy * C.CANNON_KNOCKBACK * k, (self.x, self.y), 1 if dx >= 0 else -1,
-                          hitstop=0, shake=0.0, sparks=3)
+                          hitstop=0, shake=0.0, sparks=3, sound="cannon_hit")
                 self.alive = False
                 return
